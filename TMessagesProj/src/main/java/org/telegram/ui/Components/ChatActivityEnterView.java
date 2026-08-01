@@ -1198,10 +1198,21 @@ public class ChatActivityEnterView extends FrameLayout implements
         private boolean dictBin;
 
         void setDictBin(boolean on) {
+            setImportantForAccessibility(on ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+            setContentDescription(on ? getString(R.string.Delete) : null);
             if (dictBin == on) return;
             dictBin = on;
             if (on) vtBin();
             invalidate();
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (dictBin) {
+                info.setClassName("android.widget.ImageButton");
+                info.setEnabled(recordingAudioVideo && recordCircle != null && recordCircle.isSendButtonVisible());
+            }
         }
 
         /** warm up: decode the closed bin's first frame while recording, so the morph never waits for it */
@@ -2715,6 +2726,14 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
 
             @Override
+            protected void onPopulateNodeForHost(@NonNull AccessibilityNodeInfoCompat info) {
+                super.onPopulateNodeForHost(info);
+                info.setClassName("android.view.ViewGroup");
+                info.setFocusable(false);
+                info.setClickable(false);
+            }
+
+            @Override
             protected int getVirtualViewAt(float x, float y) {
                 if (sendButtonVisible && recordCircle != null && pauseRect.contains(x, y)) {
                     return 2;
@@ -2722,7 +2741,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f) && onceRect.contains(x, y)) {
                     return 4;
                 }
-                return HOST_ID;
+                // this view covers the whole bottom of the chat while recording: exploring by
+                // touch off its buttons has to reach the timer and the rest under it
+                return INVALID_ID;
             }
 
             @Override
@@ -2737,6 +2758,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+                info.setClassName("android.widget.Button");
+                info.setClickable(true);
+                info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
                 if (id == 2) {
                     rect.set((int) pauseRect.left, (int) pauseRect.top, (int) pauseRect.right, (int) pauseRect.bottom);
                     info.setBoundsInParent(rect);
@@ -2750,7 +2774,15 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
-                return true;
+                if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) {
+                    return false;
+                }
+                if (id == 2) {
+                    return pressViewAt(controlsView, pauseRect.centerX(), pauseRect.centerY());
+                } else if (id == 4) {
+                    return pressViewAt(ControlsView.this, onceRect.centerX(), onceRect.centerY());
+                }
+                return false;
             }
         }
     }
@@ -3658,12 +3690,18 @@ public class ChatActivityEnterView extends FrameLayout implements
             private int[] coords = new int[2];
 
             @Override
+            protected void onPopulateNodeForHost(@NonNull AccessibilityNodeInfoCompat info) {
+                super.onPopulateNodeForHost(info);
+                info.setClassName("android.view.ViewGroup");
+                info.setFocusable(false);
+                info.setClickable(false);
+            }
+
+            @Override
             protected int getVirtualViewAt(float x, float y) {
                 if (isSendButtonVisible() && recordCircle != null) {
                     if (sendRect.contains((int) x, (int) y)) {
                         return 1;
-                    } else if (pauseRect.contains(x, y)) {
-                        return 2;
                     } else if (slideText != null && slideText.cancelRect != null) {
                         AndroidUtilities.rectTmp.set(slideText.cancelRect);
                         slideText.getLocationOnScreen(coords);
@@ -3675,20 +3713,27 @@ public class ChatActivityEnterView extends FrameLayout implements
                         }
                     }
                 }
-                return HOST_ID;
+                if (pauseRect.contains(x, y)) {
+                    return 2;
+                }
+                return INVALID_ID;
             }
 
             @Override
             protected void getVisibleVirtualViews(List<Integer> list) {
                 if (isSendButtonVisible()) {
                     list.add(1);
-//                    list.add(2);
+                    // the pause button is already reported by the controls drawn over the circle,
+                    // and reporting it here as well would leave two buttons on the same spot
                     list.add(3);
                 }
             }
 
             @Override
             protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+                info.setClassName("android.widget.Button");
+                info.setClickable(true);
+                info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
                 if (id == 1) {
                     info.setBoundsInParent(sendRect);
                     info.setText(getString("Send", R.string.Send));
@@ -3711,9 +3756,39 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
-                return true;
+                if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) {
+                    return false;
+                }
+                if (id == 1) {
+                    // sending is taken from where the record button is pressed
+                    return pressViewAt(audioVideoButtonContainer, audioVideoButtonContainer.getMeasuredWidth() / 2f, audioVideoButtonContainer.getMeasuredHeight() / 2f);
+                } else if (id == 2) {
+                    return pressViewAt(controlsView, pauseRect.centerX(), pauseRect.centerY());
+                } else if (id == 3 && slideText != null) {
+                    return pressViewAt(slideText, slideText.cancelRect.centerX(), slideText.cancelRect.centerY());
+                }
+                return false;
             }
         }
+    }
+
+    // the recording controls are drawn rather than laid out, so what stands for them to a screen
+    // reader has to be carried out where they are drawn
+    private static boolean pressViewAt(View view, float x, float y) {
+        if (view == null) {
+            return false;
+        }
+        final long now = SystemClock.uptimeMillis();
+        final MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        final MotionEvent up = MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, x, y, 0);
+        try {
+            view.onTouchEvent(down);
+            view.onTouchEvent(up);
+        } finally {
+            down.recycle();
+            up.recycle();
+        }
+        return true;
     }
 
     public ChatActivityEnterView(Activity context, SizeNotifierFrameLayout parent, ChatActivity fragment, final boolean isChat) {
@@ -3731,6 +3806,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         dotPaint.setColor(getThemedColor(Theme.key_chat_emojiPanelNewTrending));
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
         setClipChildren(false);
 
@@ -5300,9 +5376,10 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         };
         recordedAudioPanel.setVisibility(audioToSend == null ? GONE : VISIBLE);
-        recordedAudioPanel.setFocusable(true);
-        recordedAudioPanel.setFocusableInTouchMode(true);
+        recordedAudioPanel.setFocusable(false);
+        recordedAudioPanel.setFocusableInTouchMode(false);
         recordedAudioPanel.setClickable(true);
+        recordedAudioPanel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         messageEditTextContainer.addView(recordedAudioPanel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DEFAULT_HEIGHT, Gravity.BOTTOM));
 
         recordDeleteImageView = new RLottieImageView(getContext());
@@ -18251,6 +18328,18 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         public TimerView(Context context) {
             super(context);
+            setFocusable(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        // the time is drawn rather than written, so it is reported when a screen reader asks for
+        // it: telling it as it runs would talk over everything else while recording
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.TextView");
+            final long recorded = isRunning ? System.currentTimeMillis() - startTime : stopTime - startTime;
+            info.setText(LocaleController.formatDuration((int) Math.max(0, recorded / 1000)));
         }
 
         public void start(long milliseconds) {
