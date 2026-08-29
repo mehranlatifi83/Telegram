@@ -23,6 +23,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -1195,6 +1196,15 @@ public class ChatActionCell extends BaseCell implements NotificationCenter.Notif
             info.setText(accessibilityText);
         }
         info.setEnabled(true);
+        reactionsLayoutInBubble.addAccessibilityActions(info);
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (reactionsLayoutInBubble.performAccessibilityAction(action)) {
+            return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 
     public void setInvalidateColors(boolean invalidate) {
