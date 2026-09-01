@@ -921,6 +921,11 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             return false;
         }
 
+        /** Why the done button cannot be pressed yet, for a screen reader that cannot see it. */
+        public CharSequence getDoneItemAccessibilityText() {
+            return null;
+        }
+
         /** The header has a done button (the poll's "Create"), enabled by {@link #isDoneItemEnabled}. */
         public boolean hasDoneItem() {
             return false;
@@ -7275,6 +7280,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 simpleActionBar.setDoneButtonCompact(1f - sheetMetrics.pin, getHalfBandHeight() - dp(7), dp(7));
             }
             simpleActionBar.getDoneButton().setActive(spec.doneEnabled, animated);
+            final CharSequence why = owner.getDoneItemAccessibilityText();
+            final CharSequence label = spec.doneText != null ? spec.doneText : getString(R.string.Create);
+            simpleActionBar.getDoneButton().setContentDescription(TextUtils.isEmpty(why) ? label : TextUtils.concat(label, ", ", why));
         } else {
             simpleActionBar.removeDoneButton();
         }
