@@ -114,6 +114,7 @@ public class TranslateButton extends FrameLayout implements Theme.Colorable {
         menuView = new ImageView(context);
         menuView.setScaleType(ImageView.ScaleType.CENTER);
         menuView.setImageResource(R.drawable.msg_mini_customize);
+        menuView.setContentDescription(getString(R.string.AccDescrMoreOptions));
         menuView.setOnClickListener(e -> {
             if (MessagesController.getInstance(currentAccount).getTranslateController().hasDialogAccess(dialogId)) {
                 onMenuClick();
