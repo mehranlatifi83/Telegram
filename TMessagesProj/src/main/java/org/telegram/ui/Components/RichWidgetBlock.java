@@ -437,6 +437,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
         return node != null && (node.isText() || node.isHeading());
     }
 
+    @Override
     protected boolean isBlockAccessibilityElementButton(int element) {
         WidgetAccessibility.Node node = accessibilityNode(element);
         return node != null && node.actionable;
