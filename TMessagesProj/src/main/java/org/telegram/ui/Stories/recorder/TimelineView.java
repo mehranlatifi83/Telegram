@@ -28,6 +28,7 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -35,6 +36,16 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+
+import androidx.annotation.Nullable;
+
+import androidx.core.view.ViewCompat;
+
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+
+import androidx.customview.widget.ExploreByTouchHelper;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
@@ -237,6 +248,7 @@ public class TimelineView extends View {
             openT.set(open, true);
         }
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     private final BlurringShader.BlurManager blurManager;
@@ -295,8 +307,383 @@ public class TimelineView extends View {
 
     private final Runnable onLongPress;
 
+    // Each time handle is an independently exposed SeekBar, with the same limits and
+    // callbacks as the touch editor. Precise actions replace the hold-to-zoom gesture:
+    // they move by a tenth of a second and announce hundredths of a second.
+    private static final int ACC_PLAYHEAD = 100, ACC_START = 101, ACC_END = 102,
+            ACC_AUDIO_START = 103, ACC_AUDIO_END = 104, ACC_ROUND_START = 105, ACC_ROUND_END = 106,
+            ACC_OPEN = 107, ACC_COLLAGE_FIRST = 200;
+    private static final long TRIM_STEP_MS = 1000, TRIM_FINE_STEP_MS = 100;
+    private final TrimAccessibilityHelper trimAccessibility = new TrimAccessibilityHelper(this);
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        return trimAccessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        final int id = trimAccessibility.getKeyboardFocusedVirtualViewId();
+        if (canTrimForAccessibility(id) && id != ACC_OPEN && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            final int key = event.getKeyCode();
+            if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT || key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                final long step = event.isShiftPressed() ? TRIM_FINE_STEP_MS : TRIM_STEP_MS;
+                trimAccessibility.adjust(id, trimTime(id) + (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? step : -step));
+                return true;
+            }
+        }
+        return trimAccessibility.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (trimAccessibility != null) trimAccessibility.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+    }
+
+    private Track accessibilityCollageTrack(int id) {
+        final int index = (id - ACC_COLLAGE_FIRST) / 2;
+        return id >= ACC_COLLAGE_FIRST && index < collageTracks.size() ? collageTracks.get(index) : null;
+    }
+
+    private RectF accessibilityTrackBounds(int id) {
+        if (id == ACC_START || id == ACC_END) return videoBounds;
+        if (id == ACC_AUDIO_START || id == ACC_AUDIO_END) return audioBounds;
+        if (id == ACC_ROUND_START || id == ACC_ROUND_END) return roundBounds;
+        if (id == ACC_OPEN) return new RectF(px, h - py - dp(28), w - px, h - py);
+        if (id == ACC_PLAYHEAD) return new RectF(px, Math.max(0, h - getContentHeight()), w - px, h - py);
+        final Track track = accessibilityCollageTrack(id);
+        return track == null ? null : track.bounds;
+    }
+
+    private boolean canTrimForAccessibility(int id) {
+        if (id == ACC_OPEN) return !open && onTimelineClick != null && getMeasuredWidth() > 0 && getMeasuredHeight() > 0;
+        if (isCover || !open || sw <= 0 || getMeasuredWidth() <= 0 || getMeasuredHeight() <= 0) return false;
+        if (id == ACC_PLAYHEAD) {
+            return (videoTrack != null || hasAudio || !collageTracks.isEmpty())
+                    && getBaseDuration() > 0 && getMaxScrollDuration() > 0;
+        }
+        final RectF rect = accessibilityTrackBounds(id);
+        return rect != null && !rect.isEmpty() && trimDuration(id) > 0;
+    }
+
+    private boolean isRightTrim(int id) {
+        return id == ACC_END || id == ACC_AUDIO_END || id == ACC_ROUND_END ||
+                id >= ACC_COLLAGE_FIRST && (id - ACC_COLLAGE_FIRST) % 2 == 1;
+    }
+
+    private long trimDuration(int id) {
+        if (id == ACC_PLAYHEAD) return getBaseDuration();
+        if (id == ACC_START || id == ACC_END) return videoTrack == null ? 0 : videoTrack.duration;
+        if (id == ACC_AUDIO_START || id == ACC_AUDIO_END) return hasAudio ? audioDuration : 0;
+        if (id == ACC_ROUND_START || id == ACC_ROUND_END) return hasRound ? roundDuration : 0;
+        final Track track = accessibilityCollageTrack(id);
+        return track == null ? 0 : track.duration;
+    }
+
+    private float trimFraction(int id) {
+        final boolean right = isRightTrim(id);
+        if (id == ACC_START || id == ACC_END) return right ? videoTrack.right : videoTrack.left;
+        if (id == ACC_AUDIO_START || id == ACC_AUDIO_END) return right ? audioRight : audioLeft;
+        if (id == ACC_ROUND_START || id == ACC_ROUND_END) return right ? roundRight : roundLeft;
+        final Track track = accessibilityCollageTrack(id);
+        return track == null ? 0 : right ? track.right : track.left;
+    }
+
+    private long trimTime(int id) {
+        return id == ACC_PLAYHEAD ? progress : Math.round((double) trimFraction(id) * trimDuration(id));
+    }
+
+    private long trimOffset(int id) {
+        if (id == ACC_PLAYHEAD) {
+            if (collageMain != null) return (long) (collageMain.offset + collageMain.left * collageMain.duration);
+            return videoTrack == null ? audioOffset : 0;
+        }
+        if (id == ACC_AUDIO_START || id == ACC_AUDIO_END) return audioOffset;
+        if (id == ACC_ROUND_START || id == ACC_ROUND_END) return roundOffset;
+        final Track track = accessibilityCollageTrack(id);
+        return track == null ? 0 : track.offset;
+    }
+
+    private long[] trimRange(int id) {
+        final long duration = trimDuration(id);
+        long min = 0, max = duration;
+        if (id == ACC_PLAYHEAD) {
+            if (videoTrack != null) {
+                min = (long) Math.ceil((double) videoTrack.left * duration);
+                max = (long) Math.floor((double) videoTrack.right * duration);
+            } else if (collageMain != null) {
+                max = Math.max(0, (long) ((collageMain.right - collageMain.left) * collageMain.duration) - 1);
+            } else if (hasAudio) {
+                min = (long) Math.ceil((double) audioLeft * audioDuration);
+                max = (long) Math.floor((double) audioRight * audioDuration);
+            }
+        } else if (id == ACC_START || id == ACC_END) {
+            if (isRightTrim(id)) min = (long) Math.ceil((double) videoTrack.left * duration) + MIN_SELECT_DURATION;
+            else max = (long) Math.floor((double) videoTrack.right * duration) - MIN_SELECT_DURATION;
+        } else {
+            // As in applyDrag(), music, round and collage trims are bounded
+            // by the main selection and visible strip. Keep the range truthful.
+            final long offset = trimOffset(id);
+            final long window = Math.min(getBaseDuration(), getMaxScrollDuration());
+            final Track track = accessibilityCollageTrack(id);
+            final boolean audio = id == ACC_AUDIO_START || id == ACC_AUDIO_END;
+            final boolean round = id == ACC_ROUND_START || id == ACC_ROUND_END;
+            final float left = audio ? audioLeft : round ? roundLeft : track.left;
+            final float right = audio ? audioRight : round ? roundRight : track.right;
+            if (isRightTrim(id)) {
+                min = (long) Math.ceil((double) left * duration) + minAudioSelect();
+                max = Math.min(duration, Math.max(0, scroll - offset + window));
+                if (audio || round) {
+                    if (videoTrack != null) max = Math.min(max, (long) (videoTrack.right * videoTrack.duration + scroll - offset));
+                    if (collageMain != null) max = Math.min(max, (long) (collageMain.right * collageMain.duration + scroll - offset));
+                    else if (audio && videoTrack == null && hasRound) max = Math.min(max, (long) (roundRight * roundDuration + scroll - offset));
+                    else if (round || videoTrack == null) max = Math.min(max, (long) (left * duration + maxSelectDuration()));
+                } else if (track == collageMain) {
+                    max = Math.min(max, (long) (left * duration + maxSelectDuration()));
+                }
+            } else {
+                min = Math.max(0, scroll - offset);
+                max = (long) Math.floor((double) right * duration) - minAudioSelect();
+                if (audio || round) {
+                    if (videoTrack != null) min = Math.max(min, (long) (videoTrack.left * videoTrack.duration + scroll - offset));
+                    else if (collageMain != null) min = Math.max(min, (long) (collageMain.left * collageMain.duration + scroll - offset));
+                    else if (audio && hasRound) min = Math.max(min, (long) (roundLeft * roundDuration + scroll - offset));
+                    else min = Math.max(min, (long) (right * duration - maxSelectDuration()));
+                } else if (track == collageMain) {
+                    min = Math.max(min, (long) (right * duration - maxSelectDuration()));
+                }
+            }
+        }
+        // A short clip can have a lower duration than the nominal minimum.
+        // Include the existing legal selection, even after a source update.
+        final long current = Utilities.clamp(trimTime(id), duration, 0);
+        return new long[]{Math.min(current, Utilities.clamp(min, duration, 0)),
+                Math.max(current, Utilities.clamp(max, duration, 0))};
+    }
+
+    private int accessibilityHandle(int id) {
+        switch (id) {
+            case ACC_START: return HANDLE_VIDEO_LEFT;
+            case ACC_END: return HANDLE_VIDEO_RIGHT;
+            case ACC_AUDIO_START: return HANDLE_AUDIO_LEFT;
+            case ACC_AUDIO_END: return HANDLE_AUDIO_RIGHT;
+            case ACC_ROUND_START: return HANDLE_ROUND_LEFT;
+            case ACC_ROUND_END: return HANDLE_ROUND_RIGHT;
+        }
+        return isRightTrim(id) ? HANDLE_COLLAGE_RIGHT : HANDLE_COLLAGE_LEFT;
+    }
+
+    private boolean moveTrimForAccessibility(int id, long value) {
+        if (!canTrimForAccessibility(id) || id == ACC_OPEN || pressHandle != -1 || dragged || draggingProgress) return false;
+        final long[] range = trimRange(id);
+        final long before = trimTime(id);
+        value = Utilities.clamp(value, range[1], range[0]);
+        if (value == before) return false;
+
+        // A virtual action must perform a completed edit, never leave a touch
+        // gesture or precision edge-pan armed.
+        final int oldIndex = pressHandleCollageIndex;
+        final boolean oldHadDragChange = hadDragChange;
+        final float oldDragSpeed = dragSpeed;
+        precisionZoom.reset();
+        scroller.abortAnimation();
+        if (askExactSeek != null) {
+            AndroidUtilities.cancelRunOnUIThread(askExactSeek);
+            askExactSeek = null;
+        }
+        final long window = Math.min(getBaseDuration(), getMaxScrollDuration());
+        if (window <= 0) return false;
+        if (delegate != null) delegate.onProgressDragChange(true);
+        try {
+            if (id == ACC_PLAYHEAD) {
+                if (!setProgressTime(value, false)) return false;
+            } else {
+                pressHandle = accessibilityHandle(id);
+                pressHandleCollageIndex = id >= ACC_COLLAGE_FIRST ? (id - ACC_COLLAGE_FIRST) / 2 : -1;
+                // Do not turn a trim handle into a region drag at its limit.
+                hadDragChange = true;
+                applyDrag(0, (value - before) / (float) window * sw, false);
+            }
+        } finally {
+            pressHandle = -1;
+            pressHandleCollageIndex = oldIndex;
+            hadDragChange = oldHadDragChange;
+            dragSpeed = oldDragSpeed;
+            dragged = draggingProgress = false;
+            if (delegate != null) delegate.onProgressDragChange(false);
+        }
+        // Pan the video (or its playhead) into view after moving beyond the
+        // previous window, so the visual and virtual focus stay together.
+        if (videoTrack != null && (id == ACC_START || id == ACC_END || id == ACC_PLAYHEAD)) {
+            final long time = trimTime(id);
+            if (time < scroll || time > scroll + window) {
+                scroll = Utilities.clamp(time - window / 2, Math.max(0, getBaseDuration() - window), 0);
+            }
+        }
+        invalidate();
+        return trimTime(id) != before;
+    }
+
+    private CharSequence trimText(int id) {
+        if (id == ACC_OPEN) return LocaleController.getString(R.string.AccDescrStoryOpenTimeline);
+        final long ms = Math.max(0, trimTime(id));
+        final String time = String.format(java.util.Locale.US, "%d:%02d.%02d", ms / 60000, ms / 1000 % 60, ms / 10 % 100);
+        switch (id) {
+            case ACC_PLAYHEAD: return LocaleController.formatString(R.string.AccDescrStoryTrimPosition, time);
+            case ACC_START: return LocaleController.formatString(R.string.AccDescrTrimStart, time);
+            case ACC_END: return LocaleController.formatString(R.string.AccDescrTrimEnd, time);
+            case ACC_AUDIO_START: return LocaleController.formatString(R.string.AccDescrTrimMusicStart, time);
+            case ACC_AUDIO_END: return LocaleController.formatString(R.string.AccDescrTrimMusicEnd, time);
+            case ACC_ROUND_START: return LocaleController.formatString(R.string.AccDescrStoryTrimRoundStart, time);
+            case ACC_ROUND_END: return LocaleController.formatString(R.string.AccDescrStoryTrimRoundEnd, time);
+        }
+        return LocaleController.formatString(isRightTrim(id) ? R.string.AccDescrStoryTrimTrackEnd : R.string.AccDescrStoryTrimTrackStart,
+                ((id - ACC_COLLAGE_FIRST) / 2) + 1, time);
+    }
+
+    private class TrimAccessibilityHelper extends ExploreByTouchHelper {
+        TrimAccessibilityHelper(View host) {
+            super(host);
+        }
+
+        private void bounds(int id, Rect out) {
+            RectF r = accessibilityTrackBounds(id);
+            if (r == null) r = timelineBounds;
+            final int width = getMeasuredWidth(), height = getMeasuredHeight();
+            int left = (int) Utilities.clamp(r.left, width - 1, 0);
+            int right = (int) Utilities.clamp(r.right, width, left + 1);
+            int top = (int) Utilities.clamp(r.top, height - 1, 0);
+            int bottom = (int) Utilities.clamp(r.bottom, height, top + 1);
+            if (id != ACC_OPEN) {
+                final long window = Math.min(getBaseDuration(), getMaxScrollDuration());
+                if (window > 0) {
+                    final float pos = px + ph + sw * precisionZoom.toScreen((trimTime(id) + trimOffset(id) - scroll) / (float) window);
+                    final int x = (int) Utilities.clamp(pos, right - 1, left);
+                    left = Math.max(left, x - dp(16));
+                    right = Math.min(right, x + dp(16));
+                }
+            }
+            out.set(left, top, Math.max(left + 1, right), Math.max(top + 1, bottom));
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            final java.util.List<Integer> ids = new java.util.ArrayList<>();
+            getVisibleVirtualViews(ids);
+            final Rect rect = new Rect();
+            float bestDistance = Float.MAX_VALUE;
+            int best = INVALID_ID;
+            for (int id : ids) {
+                bounds(id, rect);
+                if (rect.contains((int) x, (int) y)) {
+                    final float distance = Math.abs(x - rect.centerX()) + (id == ACC_PLAYHEAD ? dp(1) : 0);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = id;
+                    }
+                }
+            }
+            return best;
+        }
+
+        private void addIfVisible(java.util.List<Integer> ids, int id) {
+            if (canTrimForAccessibility(id)) ids.add(id);
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(java.util.List<Integer> ids) {
+            if (!open) {
+                addIfVisible(ids, ACC_OPEN);
+                return;
+            }
+            addIfVisible(ids, ACC_PLAYHEAD);
+            addIfVisible(ids, ACC_START);
+            addIfVisible(ids, ACC_END);
+            for (int i = 0; i < collageTracks.size(); i++) {
+                addIfVisible(ids, ACC_COLLAGE_FIRST + i * 2);
+                addIfVisible(ids, ACC_COLLAGE_FIRST + i * 2 + 1);
+            }
+            addIfVisible(ids, ACC_ROUND_START);
+            addIfVisible(ids, ACC_ROUND_END);
+            addIfVisible(ids, ACC_AUDIO_START);
+            addIfVisible(ids, ACC_AUDIO_END);
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            if (!canTrimForAccessibility(id)) {
+                info.setContentDescription("");
+                info.setBoundsInParent(new Rect(0, 0, 1, 1));
+                info.setVisibleToUser(false);
+                return;
+            }
+            info.setContentDescription(trimText(id));
+            final Rect rect = new Rect();
+            bounds(id, rect);
+            info.setBoundsInParent(rect);
+            if (id == ACC_OPEN) {
+                info.setClassName("android.widget.Button");
+                info.setClickable(true);
+                info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+                return;
+            }
+            info.setClassName("android.widget.SeekBar");
+            final long[] range = trimRange(id);
+            final long current = Utilities.clamp(trimTime(id), range[1], range[0]);
+            info.setRangeInfo(AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
+                    AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_FLOAT, range[0] / 1000f, range[1] / 1000f, current / 1000f));
+            if (range[1] > range[0]) {
+                info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS);
+                if (current < range[1]) {
+                    info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+                    info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                            R.id.acc_story_trim_finer_forward, LocaleController.getString(R.string.AccDescrStoryTrimFineForward)));
+                }
+                if (current > range[0]) {
+                    info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
+                    info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                            R.id.acc_story_trim_finer_backward, LocaleController.getString(R.string.AccDescrStoryTrimFineBackward)));
+                }
+                info.setScrollable(true);
+            }
+        }
+
+        private boolean adjust(int id, long value) {
+            if (!moveTrimForAccessibility(id, value)) return false;
+            invalidateRoot();
+            AndroidUtilities.makeAccessibilityAnnouncement(trimText(id));
+            return true;
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle arguments) {
+            if (!canTrimForAccessibility(id)) return false;
+            if (id == ACC_OPEN) {
+                if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false;
+                onTimelineClick.run();
+                invalidateRoot();
+                return true;
+            }
+            if (action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS.getId()) {
+                if (arguments == null || !arguments.containsKey(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE)) return false;
+                final float seconds = arguments.getFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE);
+                if (Float.isNaN(seconds) || Float.isInfinite(seconds)) return false;
+                return adjust(id, Math.round(seconds * 1000d));
+            }
+            if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD) {
+                return adjust(id, trimTime(id) + (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD ? TRIM_STEP_MS : -TRIM_STEP_MS));
+            }
+            if (action == R.id.acc_story_trim_finer_forward || action == R.id.acc_story_trim_finer_backward) {
+                return adjust(id, trimTime(id) + (action == R.id.acc_story_trim_finer_forward ? TRIM_FINE_STEP_MS : -TRIM_FINE_STEP_MS));
+            }
+            return false;
+        }
+    }
+
     public TimelineView(Context context, ViewGroup container, View previewContainer, Theme.ResourcesProvider resourcesProvider, BlurringShader.BlurManager blurManager) {
         super(context);
+        ViewCompat.setAccessibilityDelegate(this, trimAccessibility);
 
         this.previewContainer = previewContainer;
         this.resourcesProvider = resourcesProvider;
@@ -484,6 +871,7 @@ public class TimelineView extends View {
         }
         progress = 0;
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     public void setCollage(ArrayList<StoryEntry> entries) {
@@ -524,6 +912,7 @@ public class TimelineView extends View {
         }
         sortCollage();
         collageSelected = 0;
+        trimAccessibility.invalidateRoot();
     }
 
     public void sortCollage() {
@@ -582,6 +971,7 @@ public class TimelineView extends View {
             roundT.set(hasRound, true);
         }
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     public void selectRound(boolean select) {
@@ -689,6 +1079,7 @@ public class TimelineView extends View {
             audioT.set(hasAudio, true);
         }
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     private void setupAudioWaveform() {
@@ -866,6 +1257,10 @@ public class TimelineView extends View {
             offset = (long) (collageMain.offset + collageMain.left * collageMain.duration);
         }
         long progress = (long) Utilities.clamp(t * scrollWidth - (collageMain != null ? offset : (videoTrack == null ? audioOffset : 0)) + scroll, getBaseDuration(), 0);
+        return setProgressTime(progress, fast);
+    }
+
+    private boolean setProgressTime(long progress, boolean fast) {
         if (videoTrack != null && (progress / (float) videoTrack.duration < videoTrack.left || progress / (float) videoTrack.duration > videoTrack.right)) {
             return false;
         }
