@@ -24,16 +24,23 @@ import android.graphics.drawable.Drawable;
 import android.media.MediaMetadataRetriever;
 import android.os.AsyncTask;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.customview.widget.ExploreByTouchHelper;
+
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.Stories.recorder.TimelineView;
 
@@ -109,8 +116,188 @@ public class VideoTimelinePlayView extends View {
     private final Paint cutPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    // The visual precision zoom is a way to move a handle by small amounts. Its
+    // accessible equivalent is a pair of explicit fine actions and an absolute,
+    // fractional-second SeekBar value, without having to hold and drag a finger.
+    private static final int TRIM_START = 1, TRIM_END = 2, PLAYHEAD = 3;
+    private static final long TRIM_STEP_MS = 1000, TRIM_FINE_STEP_MS = 100;
+    private final TrimAccessibilityHelper trimAccessibility = new TrimAccessibilityHelper(this);
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        return trimAccessibility.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        final int id = trimAccessibility.getKeyboardFocusedVirtualViewId();
+        if (canTrimForAccessibility() && event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                && (id == TRIM_START || id == TRIM_END || id == PLAYHEAD)) {
+            final int key = event.getKeyCode();
+            if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT || key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                final long step = event.isShiftPressed() ? TRIM_FINE_STEP_MS : TRIM_STEP_MS;
+                trimAccessibility.adjust(id, trimTime(id) + (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? step : -step));
+                return true;
+            }
+        }
+        return trimAccessibility.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (trimAccessibility != null) {
+            trimAccessibility.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        }
+    }
+
+    private boolean canTrimForAccessibility() {
+        return mediaMetadataRetriever != null && videoLength > 0 && stripWidth() > 0 && getMeasuredHeight() > 0;
+    }
+
+    private long trimTime(int id) {
+        return Math.round((double) (id == TRIM_START ? progressLeft : id == TRIM_END ? progressRight : playProgress) * videoLength);
+    }
+
+    private float minTrimProgress(int id) {
+        return id == TRIM_END ? Math.min(1, progressLeft + minSelectDiff()) : id == PLAYHEAD ? progressLeft : 0;
+    }
+
+    private float maxTrimProgress(int id) {
+        return id == TRIM_START ? Math.max(0, progressRight - minSelectDiff()) : id == PLAYHEAD ? progressRight : 1;
+    }
+
+    private boolean moveTrimForAccessibility(int id, long value) {
+        if (!canTrimForAccessibility() || pressedLeft || pressedRight || pressedPlay) return false;
+        final float progress = Utilities.clamp(value / (float) videoLength, maxTrimProgress(id), minTrimProgress(id));
+        if (Math.round((double) progress * videoLength) == trimTime(id)) return false;
+        precisionZoom.reset();
+        final float beforeLeft = progressLeft, beforeRight = progressRight, beforePlay = playProgress;
+        final float oldPressDx = pressDx;
+        final boolean oldHeldStopped = heldStopped;
+        final int type = id == TRIM_START ? TYPE_LEFT : id == TRIM_END ? TYPE_RIGHT : TYPE_PROGRESS;
+        if (delegate != null) delegate.didStartDragging(type);
+        try {
+            // Call the very same path as a drag, including minSelectDiff(), the
+            // maximum duration and selection/playhead constraints.
+            pressedLeft = id == TRIM_START;
+            pressedRight = id == TRIM_END;
+            pressedPlay = id == PLAYHEAD;
+            pressDx = 0;
+            dragProgress(progress);
+        } finally {
+            pressedLeft = pressedRight = pressedPlay = false;
+            pressDx = oldPressDx;
+            heldStopped = oldHeldStopped;
+            if (delegate != null) delegate.didStopDragging(type);
+        }
+        return beforeLeft != progressLeft || beforeRight != progressRight || beforePlay != playProgress;
+    }
+
+    private CharSequence trimText(int id) {
+        final long ms = Math.max(0, trimTime(id));
+        final String time = String.format(java.util.Locale.US, "%d:%02d.%02d", ms / 60000, ms / 1000 % 60, ms / 10 % 100);
+        return LocaleController.formatString(id == TRIM_START ? R.string.AccDescrVideoTrimStart :
+                id == TRIM_END ? R.string.AccDescrVideoTrimEnd : R.string.AccDescrVideoTrimPosition, time);
+    }
+
+    private class TrimAccessibilityHelper extends ExploreByTouchHelper {
+        TrimAccessibilityHelper(View host) {
+            super(host);
+        }
+
+        private float handleX(int id) {
+            return progressToX(id == TRIM_START ? progressLeft : id == TRIM_END ? progressRight : playProgress);
+        }
+
+        private void bounds(int id, Rect out) {
+            final int w = getMeasuredWidth();
+            final int x = (int) Utilities.clamp(handleX(id), w - 1, 0);
+            out.set(Math.max(0, x - dp(16)), 0, Math.min(w, x + dp(16)), getMeasuredHeight());
+            if (out.right <= out.left) out.right = out.left + 1;
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            if (!canTrimForAccessibility() || x < 0 || x >= getMeasuredWidth() || y < 0 || y >= getMeasuredHeight()) return INVALID_ID;
+            final float left = Math.abs(x - handleX(TRIM_START));
+            final float right = Math.abs(x - handleX(TRIM_END));
+            final float play = Math.abs(x - handleX(PLAYHEAD));
+            return left <= right && left <= play ? TRIM_START : right <= play ? TRIM_END : PLAYHEAD;
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(java.util.List<Integer> ids) {
+            if (canTrimForAccessibility()) {
+                ids.add(TRIM_START);
+                ids.add(PLAYHEAD);
+                ids.add(TRIM_END);
+            }
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            final Rect rect = new Rect();
+            if (!canTrimForAccessibility() || (id != TRIM_START && id != TRIM_END && id != PLAYHEAD)) {
+                info.setContentDescription("");
+                info.setBoundsInParent(new Rect(0, 0, 1, 1));
+                info.setVisibleToUser(false);
+                return;
+            }
+            info.setClassName("android.widget.SeekBar");
+            info.setContentDescription(trimText(id));
+            final float min = minTrimProgress(id) * videoLength / 1000f;
+            final float max = Math.max(min, maxTrimProgress(id) * videoLength / 1000f);
+            final float value = Utilities.clamp(trimTime(id) / 1000f, max, min);
+            info.setRangeInfo(AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
+                    AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_FLOAT, min, max, value));
+            if (max > min) {
+                info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS);
+                if (trimTime(id) < Math.round(max * 1000d)) {
+                    info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+                    info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                            R.id.acc_video_trim_finer_forward, LocaleController.getString(R.string.AccDescrVideoTrimFineForward)));
+                }
+                if (trimTime(id) > Math.round(min * 1000d)) {
+                    info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
+                    info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                            R.id.acc_video_trim_finer_backward, LocaleController.getString(R.string.AccDescrVideoTrimFineBackward)));
+                }
+                info.setScrollable(true);
+            }
+            bounds(id, rect);
+            info.setBoundsInParent(rect);
+        }
+
+        private boolean adjust(int id, long value) {
+            if (!moveTrimForAccessibility(id, value)) return false;
+            invalidateRoot(); // the other handle and the playhead may also have moved
+            AndroidUtilities.makeAccessibilityAnnouncement(trimText(id));
+            return true;
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle arguments) {
+            if (!canTrimForAccessibility() || (id != TRIM_START && id != TRIM_END && id != PLAYHEAD)) return false;
+            if (action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS.getId()) {
+                if (arguments == null || !arguments.containsKey(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE)) return false;
+                final float seconds = arguments.getFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE);
+                if (Float.isNaN(seconds) || Float.isInfinite(seconds)) return false;
+                return adjust(id, Math.round(seconds * 1000d));
+            }
+            if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD) {
+                return adjust(id, trimTime(id) + (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD ? TRIM_STEP_MS : -TRIM_STEP_MS));
+            }
+            if (action == R.id.acc_video_trim_finer_forward || action == R.id.acc_video_trim_finer_backward) {
+                return adjust(id, trimTime(id) + (action == R.id.acc_video_trim_finer_forward ? TRIM_FINE_STEP_MS : -TRIM_FINE_STEP_MS));
+            }
+            return false;
+        }
+    }
+
     public VideoTimelinePlayView(Context context) {
         super(context);
+        ViewCompat.setAccessibilityDelegate(this, trimAccessibility);
         whitePaint.setColor(0xffffffff);
         yellowPaint.setColor(0xffffff00);
         shadowPaint.setColor(0x26000000);
@@ -159,6 +346,7 @@ public class VideoTimelinePlayView extends View {
         }
         currentMode = mode;
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     public void setMaxProgressDiff(float value) {
@@ -433,6 +621,10 @@ public class VideoTimelinePlayView extends View {
             handleX = Utilities.clamp(handleX, stripLeft + stripWidth(), stripLeft);
         }
         final float progress = xToProgress(handleX);
+        return dragProgress(progress);
+    }
+
+    private boolean dragProgress(float progress) {
         if (pressedPlay) {
             playProgress = Utilities.clamp(progress, progressRight, progressLeft);
             heldStopped = playProgress != progress;
@@ -537,6 +729,7 @@ public class VideoTimelinePlayView extends View {
             FileLog.e(e);
         }
         invalidate();
+        trimAccessibility.invalidateRoot();
     }
 
     public long getLength() {
@@ -667,6 +860,7 @@ public class VideoTimelinePlayView extends View {
             currentTask.cancel(true);
             currentTask = null;
         }
+        trimAccessibility.invalidateRoot();
     }
 
     public boolean isDragging() {
