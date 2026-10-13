@@ -405,6 +405,7 @@ public class TransactionCell extends FrameLayout implements Theme.Colorable {
 
         final boolean itemAmount = onchain != null ? onchain.item != 0 : transaction.nft != null;
 
+        amountView.setContentDescription(null);
         if (transaction.amount == 0 && transaction.key_change) {
             amountView.setVisibility(View.GONE);
         } else if (onchain != null && onchain.kind == OnchainGiftTransaction.KIND_PRICE_CHANGED) {
@@ -422,6 +423,8 @@ public class TransactionCell extends FrameLayout implements Theme.Colorable {
             amountView.setVisibility(View.VISIBLE);
             amountView.setCompoundDrawablesRelative(null, null, gramDrawable, null);
             amountView.setText(formatAmount(incoming, onchain != null ? onchain.grams : transaction.amount));
+            final long gramsAbs = Math.abs(onchain != null ? onchain.grams : transaction.amount);
+            amountView.setContentDescription(GramWallet.formatGramsWithUnit((gramsAbs == 0 ? "" : incoming ? "+" : "-") + GramWallet.formatGrams(gramsAbs)));
         }
 
         transactionAmount.setVisibility(amountView.getVisibility());
