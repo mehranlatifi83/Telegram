@@ -54,6 +54,8 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     private final java.util.concurrent.ConcurrentHashMap<Integer, Paint> deviceFonts = new java.util.concurrent.ConcurrentHashMap<>();
     // The selectable text of the current layout, null when there is none (worker).
     private WidgetText text;
+    // What a screen reader finds in the current layout (worker); frames carry it.
+    private WidgetAccessibility accessibility = WidgetAccessibility.EMPTY;
     private final java.util.concurrent.ConcurrentHashMap<Integer, Bitmap> images = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<Integer, WidgetCanvas> canvases = new java.util.concurrent.ConcurrentHashMap<>();
     // Guards which canvases there are and what each has set aside of the memory budget (reserveCanvas).
@@ -397,6 +399,12 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
         layerParseNanos = 0;
     }
 
+    /** Worker: what a screen reader finds in the widget changed (Renderer::accessibility_json); frames carry it. */
+    void accessibilityTree(byte[] encodedTree) {
+        assertWorker();
+        accessibility = WidgetAccessibility.parse(text(encodedTree));
+    }
+
     /**
      * A compositor layer's content (CSS px, document coordinates). It is recorded in record(),
      * which knows the layer's bounds; layers precede the frame that names them.
@@ -491,7 +499,8 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
                     passes,
                     builds,
                     list.count,
-                    text);
+                    text,
+                    accessibility);
         } catch (Exception error) {
             node.discard();
             throw error;
