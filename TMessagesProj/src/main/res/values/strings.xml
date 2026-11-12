@@ -11942,4 +11942,7 @@
     <string name="SpeechToTextLiveCaptions">Live Captions</string>
     <string name="SpeechToTextLiveCaptionsOn">Enabled</string>
     <string name="SpeechToTextLiveCaptionsOff">Disabled</string>
+    <string name="AccDescrWidgetTab">Tab</string>
+    <string name="AccDescrWidgetPartlyChecked">Partly checked</string>
+    <string name="AccDescrWidgetMessage">Widget</string>
 </resources>
