@@ -13,6 +13,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.RenderNode;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -22,6 +23,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -113,7 +116,15 @@ public class LiveCaptionsView extends LinearLayout {
             cells.add(cell);
             addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
             while (cells.size() > MAX_BUBBLES) {
-                removeCell(cells.get(0));
+                CaptionCell oldest = null;
+                for (CaptionCell c : cells) {
+                    if (!c.isCaptionFocused()) {
+                        oldest = c;
+                        break;
+                    }
+                }
+                if (oldest == null) break;
+                removeCell(oldest);
             }
         }
         cell.setText(text);
@@ -134,7 +145,7 @@ public class LiveCaptionsView extends LinearLayout {
     private final Runnable cleanup = () -> {
         final long now = SystemClock.uptimeMillis();
         for (CaptionCell c : new ArrayList<>(cells)) {
-            if (c.ended && now - c.updated > KEEP_ENDED) removeCell(c);
+            if (c.ended && now - c.updated > KEEP_ENDED && !c.isCaptionFocused()) removeCell(c);
         }
         scheduleCleanup();
     };
@@ -181,7 +192,7 @@ public class LiveCaptionsView extends LinearLayout {
         long updated;
 
         private final ImageReceiver avatar = new ImageReceiver(this);
-        private final TextView textView;
+        private TextView textView;
         private final DictationTextAnimator animator;
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final AnimatedFloat bubbleWidth = new AnimatedFloat(this, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -189,13 +200,67 @@ public class LiveCaptionsView extends LinearLayout {
         private final RectF bubble = new RectF();
         private final Path bubblePath = new Path();
         private int nameLength;
+        private String announcedText = "";
+        private boolean dispatchCaptionEvent, captionEventPending;
+
+        boolean isCaptionFocused() {
+            return textView.isAccessibilityFocused() || textView.hasFocus();
+        }
+
+        private final Runnable announceCaption = () -> {
+            captionEventPending = false;
+            if (!textView.isAccessibilityFocused()) return;
+            final String next = textView.getText().toString();
+            if (next.equals(announcedText)) return;
+            int start = 0;
+            while (start < next.length() && start < announcedText.length()
+                && next.charAt(start) == announcedText.charAt(start)) start++;
+            if (start > 0 && start < next.length() && Character.isLowSurrogate(next.charAt(start))) start--;
+            final AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
+            event.setPackageName(getContext().getPackageName());
+            event.setClassName("android.widget.TextView");
+            event.setEnabled(textView.isEnabled());
+            event.setSource(textView);
+            event.setBeforeText(announcedText);
+            event.getText().add(next);
+            event.setFromIndex(start);
+            event.setRemovedCount(announcedText.length() - start);
+            event.setAddedCount(next.length() - start);
+            announcedText = next;
+            dispatchCaptionEvent = true;
+            try {
+                textView.sendAccessibilityEventUnchecked(event);
+            } finally {
+                dispatchCaptionEvent = false;
+            }
+        };
         private int targetWidth, targetHeight;
         private boolean measured;
 
         CaptionCell(Context context, long id) {
             super(context);
             this.id = id;
-            textView = new TextView(context);
+            textView = new TextView(context) {
+                @Override
+                public boolean performAccessibilityAction(int action, Bundle arguments) {
+                    final boolean handled = super.performAccessibilityAction(action, arguments);
+                    if (handled && action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+                        announcedText = getText().toString();
+                    }
+                    return handled;
+                }
+
+                @Override
+                public void sendAccessibilityEventUnchecked(AccessibilityEvent event) {
+                    // The animator edits partial words too. Coalesce them below, and only speak
+                    // changes to the caption the reader is on, never every speaker in the call.
+                    if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !dispatchCaptionEvent) return;
+                    super.sendAccessibilityEventUnchecked(event);
+                }
+            };
+            textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            textView.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
+            textView.setFocusable(true);
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             textView.setTextColor(Color.WHITE);
             textView.setIncludeFontPadding(false);
@@ -230,6 +295,10 @@ public class LiveCaptionsView extends LinearLayout {
 
         void setText(String text) {
             animator.setRegionText(nameLength, text == null ? "" : text.trim());
+            if (textView.isAccessibilityFocused() && !captionEventPending) {
+                captionEventPending = true;
+                postDelayed(announceCaption, 700);
+            }
         }
 
         @Override
@@ -307,6 +376,8 @@ public class LiveCaptionsView extends LinearLayout {
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             avatar.onDetachedFromWindow();
+            removeCallbacks(announceCaption);
+            captionEventPending = false;
         }
     }
 }
