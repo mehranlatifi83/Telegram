@@ -4745,6 +4745,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         liveCaptionsDrawable = new LiveCaptionsDrawable(LiveCaptions.isEnabled());
         liveCaptionsItem = otherItem.addSubItem(live_captions_item, 0, liveCaptionsDrawable, getString(R.string.SpeechToTextLiveCaptions), false, false);
         liveCaptionsItem.setItemHeight(56);
+        liveCaptionsItem.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(LiveCaptions.isEnabled());
+            }
+        });
         liveCaptionsItem.setRightIcon(R.drawable.msg_settings);
         liveCaptionsItem.setSubtext(getString(LiveCaptions.isEnabled() ? R.string.SpeechToTextLiveCaptionsOn : R.string.SpeechToTextLiveCaptionsOff));
         liveCaptionsItem.getRightIcon().setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_voipgroup_listSelector), Theme.RIPPLE_MASK_CIRCLE_20DP));
