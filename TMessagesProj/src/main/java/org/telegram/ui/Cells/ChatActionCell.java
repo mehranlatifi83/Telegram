@@ -4412,6 +4412,35 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
             info.setText(accessibilityText);
         }
         info.setEnabled(true);
+        if (onchainOffer != null) {
+            final CharSequence details = onchainOfferText(OnchainGiftOffers.cardText(onchainOffer), onchainOffer);
+            final CharSequence full = TextUtils.concat(accessibilityText, "\n", details);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                info.setContentDescription(full.toString());
+            } else {
+                info.setText(full);
+            }
+            final boolean available = onchainOfferPending && giftPremiumButtonLayout != null && !onchainOfferBusy() && !onchainOfferSent();
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+            info.setClickable(available);
+            if (onchainOfferBusy() || onchainOfferSent()) {
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(info).setStateDescription(getString(R.string.Loading));
+            }
+            if (available) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
+                    getString(onchainOffer.buyer ? R.string.GiftOnchainOfferWithdraw : R.string.GiftOnchainOfferAccept)));
+            }
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && onchainOffer != null) {
+            if (!onchainOfferPending || giftPremiumButtonLayout == null || onchainOfferBusy() || onchainOfferSent()) return false;
+            onOnchainOfferButton();
+            return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 
     public void setInvalidateColors(boolean invalidate) {
