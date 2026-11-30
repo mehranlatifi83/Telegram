@@ -126,6 +126,9 @@ public class OnchainOfferSheet extends BottomSheet {
         amountRow.addView(gramIcon, LayoutHelper.createFrame(22, 22, Gravity.LEFT | Gravity.CENTER_VERTICAL, 18, 0, 0, 0));
 
         amountField = new EditTextBoldCursor(context);
+        amountField.setId(View.generateViewId());
+        amountTitle.setLabelFor(amountField.getId());
+        gramIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         amountField.setCursorSize(dp(22));
         amountField.setCursorWidth(1.5f);
         amountField.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
