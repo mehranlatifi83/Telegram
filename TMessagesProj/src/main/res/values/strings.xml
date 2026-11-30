@@ -11942,4 +11942,5 @@
     <string name="SpeechToTextLiveCaptions">Live Captions</string>
     <string name="SpeechToTextLiveCaptionsOn">Enabled</string>
     <string name="SpeechToTextLiveCaptionsOff">Disabled</string>
+    <string name="AccDescrLocationHeading">%1$s, heading %2$d degrees</string>
 </resources>
