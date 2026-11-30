@@ -1885,6 +1885,15 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         }
 
         @Override
+        public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.RadioButton");
+            info.setText(title.getText());
+            info.setCheckable(true);
+            info.setChecked(checked);
+        }
+
+        @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             if (emoji != null) emoji.addView(this);
