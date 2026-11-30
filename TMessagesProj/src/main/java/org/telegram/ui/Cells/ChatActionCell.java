@@ -4422,6 +4422,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                 info.setText(full);
             }
             final boolean available = onchainOfferPending && giftPremiumButtonLayout != null && !onchainOfferBusy() && !onchainOfferSent();
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
             info.setClickable(available);
             if (onchainOfferBusy() || onchainOfferSent()) {
                 androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(info).setStateDescription(getString(R.string.Loading));
