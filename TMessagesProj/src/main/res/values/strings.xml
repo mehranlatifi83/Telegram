@@ -11942,4 +11942,6 @@
     <string name="SpeechToTextLiveCaptions">Live Captions</string>
     <string name="SpeechToTextLiveCaptionsOn">Enabled</string>
     <string name="SpeechToTextLiveCaptionsOff">Disabled</string>
+    <string name="AccDescrTopicIconFilter">Filter topics by emoji</string>
+    <string name="AccDescrTopicIconFilterNamed">Filter topics by %1$s</string>
 </resources>
