@@ -609,7 +609,17 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             titleView.setPadding(dp(18), vertical, dp(18), vertical);
         }
 
-        locationButton = new ImageView(context);
+        locationButton = new ImageView(context) {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName("android.widget.ImageButton");
+                if (myLocation != null && compassHeading != null && compassHeading.hasHeading()) {
+                    final int heading = (Math.round(compassHeading.getHeading()) % 360 + 360) % 360;
+                    info.setContentDescription(LocaleController.formatString(R.string.AccDescrLocationHeading, getString(R.string.AccDescrMyLocation), heading));
+                }
+            }
+        };
         setMapButtonGlass(locationButton);
         locationButton.setImageResource(R.drawable.msg_current_location);
         locationButton.setScaleType(ImageView.ScaleType.CENTER);
@@ -2491,6 +2501,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         try {
             if (myDirectionMarker == null) {
                 final IMapsProvider.IMarkerOptions options = ApplicationLoader.getMapsProvider().onCreateMarkerOptions()
+                    .title(getString(R.string.AccDescrMyLocation))
                     .position(new IMapsProvider.LatLng(myLocation.getLatitude(), myLocation.getLongitude()))
                     .flat(true)
                     .anchor(0.5f, 0.5f)
