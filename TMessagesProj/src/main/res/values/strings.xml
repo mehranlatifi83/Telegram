@@ -12175,4 +12175,6 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <string name="AccDescrTopicIconFilter">Filter topics by emoji</string>
+    <string name="AccDescrTopicIconFilterNamed">Filter topics by %1$s</string>
 </resources>

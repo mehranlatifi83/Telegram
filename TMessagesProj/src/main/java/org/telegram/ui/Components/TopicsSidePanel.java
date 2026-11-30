@@ -28,6 +28,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -1010,6 +1011,7 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
             setWillNotDraw(false);
             ScaleStateListAnimator.apply(this);
             iconView = new BackupImageView(context);
+            iconView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(iconView, LayoutHelper.createFrame(20, 20, Gravity.LEFT | Gravity.CENTER_VERTICAL, 3 + 9, 0, 0, 0));
         }
 
@@ -1045,8 +1047,21 @@ public class TopicsSidePanel extends FrameLayout implements NotificationCenter.N
 
         void updateChosen(boolean animated) {
             chosen = tag != null && (tag.emojiId != 0 ? tag.emojiId == chosenIcon : tag.closed.equals(chosenClosed));
+            setSelected(chosen);
             if (!animated) chosenProgress.set(chosen ? 1f : 0f, true);
             invalidate();
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.CheckBox");
+            info.setCheckable(true);
+            info.setChecked(chosen);
+            if (tag != null && tag.emojiId != 0) {
+                final String emoji = MessageObject.findAnimatedEmojiEmoticon(AnimatedEmojiDrawable.findDocument(currentAccount, tag.emojiId), null);
+                info.setContentDescription(TextUtils.isEmpty(emoji) ? getString(R.string.AccDescrTopicIconFilter) : LocaleController.formatString(R.string.AccDescrTopicIconFilterNamed, emoji));
+            }
         }
 
         @Override
