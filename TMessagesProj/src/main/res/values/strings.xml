@@ -12175,4 +12175,10 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <string name="AccActionStartDictation">Start dictation</string>
+    <string name="AccActionSwitchToDictation">Switch to dictation</string>
+    <string name="AccActionStopDictation">Stop dictation</string>
+    <string name="AccActionCancelDictation">Cancel dictation</string>
+    <string name="AccActionSendDictatedText">Send dictated text</string>
+    <string name="AccDescrDictationProcessing">Processing dictation</string>
 </resources>
