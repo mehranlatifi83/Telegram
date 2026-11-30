@@ -16,6 +16,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.core.view.ViewCompat;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -314,11 +316,18 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
             if (confirmWhenEstimated) {
                 confirmWhenEstimated = false;
                 AndroidUtilities.cancelRunOnUIThread(estimateTimeout);
-                confirmButton.setLoading(false);
+                setConfirmLoading(false);
                 doConfirm();
             }
         });
         return this;
+    }
+
+    private void setConfirmLoading(boolean loading) {
+        confirmButton.setLoading(loading);
+        confirmButton.setEnabled(!loading);
+        cancelButton.setEnabled(!sending);
+        ViewCompat.setStateDescription(confirmButton, loading ? getString(R.string.Loading) : null);
     }
 
     private void confirm() {
@@ -326,7 +335,7 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
         if (cancelEmulation != null) {
             // the fee isn't known yet: a balance checked without it could pass a send the wallet can't pay
             confirmWhenEstimated = true;
-            confirmButton.setLoading(true);
+            setConfirmLoading(true);
             AndroidUtilities.runOnUIThread(estimateTimeout, ESTIMATE_TIMEOUT_MS);
             return;
         }
@@ -337,7 +346,7 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
     private void onEstimateTimeout() {
         if (!confirmWhenEstimated) return;
         confirmWhenEstimated = false;
-        confirmButton.setLoading(false);
+        setConfirmLoading(false);
         doConfirm();
     }
 
@@ -349,10 +358,10 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
         }
         if (beforeSend != null && !checkedBeforeSend) {
             sending = true;
-            confirmButton.setLoading(true);
+            setConfirmLoading(true);
             beforeSend.run(fresh -> {
                 sending = false;
-                confirmButton.setLoading(false);
+                setConfirmLoading(false);
                 // isShowing() stays true through the closing animation: a quote that comes then must not send
                 if (fresh == null || handedOver || isDismissed()) return;
                 message = fresh;
@@ -372,11 +381,11 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
             return;
         }
         sending = true;
-        confirmButton.setLoading(true);
+        setConfirmLoading(true);
         wallet.sendPreparedMessage(message, error -> {
             if (error != null) {
                 sending = false;
-                confirmButton.setLoading(false);
+                setConfirmLoading(false);
                 // the user closed the wallet's password request themselves: back to the sheet, nothing to tell
                 if (onError != null && !GramWallet.isCancelled(error)) onError.run(error);
                 return;
@@ -390,7 +399,7 @@ public class OnchainGiftConfirmSheet extends BottomSheetLayouted {
                 if (!success) {
                     queued = false;
                     sending = false;
-                    confirmButton.setLoading(false);
+                    setConfirmLoading(false);
                     if (message.handedToServer) {
                         // the signed message reached the server, whose answer failed: it may still be broadcast, so the
                         // sheet closes instead of offering the same payment again
