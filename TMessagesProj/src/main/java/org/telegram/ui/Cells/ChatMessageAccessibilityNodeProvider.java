@@ -190,6 +190,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         sb.append(formatString(R.string.AccDescrDocumentType, fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT)));
                     }
                 }
+                cell.appendPassAccessibilityText(sb);
                 // a message of an album is one of several, each drawn in a cell of its own, and
                 // nothing said which of them was being read or how many there were: going
                 // through an album was a run of messages that all sounded the same
