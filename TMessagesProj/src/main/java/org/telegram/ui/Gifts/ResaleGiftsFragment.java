@@ -851,6 +851,15 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
             .setPadding(padding));
         pill.addView(filter, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, FILTER_HEIGHT_DP));
         pill.setOnClickListener(v -> filter.performClick());
+        filter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        pill.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+                info.setText(filter.getText());
+            }
+        });
         ScaleStateListAnimator.apply(pill);
         filtersContainer.addView(pill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 0, 0, last ? 0 : Filter.GAP_MARGIN_DP, 0));
     }
