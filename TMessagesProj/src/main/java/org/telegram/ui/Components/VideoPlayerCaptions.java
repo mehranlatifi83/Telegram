@@ -190,6 +190,7 @@ public class VideoPlayerCaptions {
             textView.animate().cancel();
             textView.setAlpha(0f);
             shown = false;
+            textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
     }
 
@@ -219,6 +220,13 @@ public class VideoPlayerCaptions {
         // a story's captions' own text view: its frame behind the lines, the word being said highlighted
         textView = new EditTextOutline(host.getContainer().getContext()) {
             @Override
+            public void sendAccessibilityEventUnchecked(android.view.accessibility.AccessibilityEvent event) {
+                if (event.getEventType() != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED || isAccessibilityFocused()) {
+                    super.sendAccessibilityEventUnchecked(event);
+                }
+            }
+
+            @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
                 return false; // only shown
             }
@@ -240,6 +248,7 @@ public class VideoPlayerCaptions {
         textView.setTallFrame(true);
         textView.setAlpha(0f);
         textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        textView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         host.getContainer().addView(textView, host.getCaptionsViewIndex(), LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 16, 0, 16, 0));
     }
 
@@ -267,6 +276,7 @@ public class VideoPlayerCaptions {
             textView.setSpokenTime(ms);
         }
         if (show != shown) {
+            textView.setImportantForAccessibility(show ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             shown = show;
             textView.animate().cancel();
             textView.animate().alpha(show ? 1f : 0f).setDuration(show ? 120 : 180).start();
