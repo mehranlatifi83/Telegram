@@ -111,6 +111,7 @@ class AndroidBackend final {
         canvas_release_ = e->GetMethodID(type, "canvasRelease", "(I)V");
         layer_ = e->GetMethodID(type, "recordLayer", "(II[B)V");
         text_ = e->GetMethodID(type, "selectableText", "([B)V");
+        accessibility_ = e->GetMethodID(type, "accessibilityTree", "([B)V");
         e->DeleteLocalRef(type);
         check(e);
     }
@@ -171,6 +172,12 @@ class AndroidBackend final {
         t.selectable_text = [](void *ctx, const uint8_t *data, size_t size) {
             guarded(0, [&] {
                 of(ctx).selectable_text(data, size);
+                return 0;
+            });
+        };
+        t.accessibility = [](void *ctx, const uint8_t *data, size_t size) {
+            guarded(0, [&] {
+                of(ctx).accessibility(data, size);
                 return 0;
             });
         };
@@ -313,6 +320,14 @@ class AndroidBackend final {
         e->DeleteLocalRef(text);
         check(e);
     }
+    // Accessibility data is delivered before the frame that uses it.
+    void accessibility(const uint8_t *data, size_t size) {
+        auto *e = env();
+        auto tree = bytes(e, data, size);
+        e->CallVoidMethod(object_, accessibility_, tree);
+        e->DeleteLocalRef(tree);
+        check(e);
+    }
     // A layer's content, recorded by the backend before the frame that names it.
     void layer(int index, int version, const uint8_t *data, size_t size) {
         auto *e = env();
@@ -345,7 +360,7 @@ class AndroidBackend final {
     }
 
     jobject object_;
-    jmethodID font_, delete_, width_, image_, record_, signal_, state_, intl_, canvas_run_, canvas_read_, canvas_release_, text_,
+    jmethodID font_, delete_, width_, image_, record_, signal_, state_, intl_, canvas_run_, canvas_read_, canvas_release_, text_, accessibility_,
         layer_;
 };
 
