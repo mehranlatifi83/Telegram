@@ -704,6 +704,18 @@ public class GiftMarketHeader {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         tv.setTypeface(AndroidUtilities.bold());
         tv.setText(text);
+        tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        chip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        chip.setFocusable(true);
+        chip.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+                final CharSequence current = tv.getText();
+                info.setText(android.text.TextUtils.equals(text, current) ? text : android.text.TextUtils.concat(text, ", ", current));
+            }
+        });
         chip.addView(tv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
         if (arrows) {
             final ImageView iv = new ImageView(context);
