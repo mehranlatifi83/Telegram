@@ -1174,6 +1174,10 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         if (nameLayout != null) {
             builder.append(nameLayout.getText());
         }
+        if (drawSpam) {
+            if (builder.length() > 0) builder.append(", ");
+            builder.append(getString(R.string.SpamBadge));
+        }
         if (drawCheck) {
             builder.append(", ").append(getString(R.string.AccDescrVerified)).append("\n");
         }
