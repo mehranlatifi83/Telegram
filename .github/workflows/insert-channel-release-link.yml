@@ -42,17 +42,30 @@ jobs:
               async with TelegramClient(StringSession(os.environ["TG_BOT_SESSION"]), int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"]) as client:
                   message = await client.get_messages(channel, ids=107)
                   assert message and not message.media
-                  original = normalize(os.environ["EXPECTED_TEXT"])
-                  updated = normalize(os.environ["UPDATED_TEXT"])
-                  if normalize(message.raw_text) != updated:
-                      assert normalize(message.raw_text) == original, "Post changed since publication"
+                  original = message.raw_text
+                  old_url = "https://github.com/mehranlatifi83/Telegram/pull/1"
+                  new_url = "https://github.com/TelegramMessenger/Telegram-Android/pull/2266"
+                  if old_url not in original:
+                      assert new_url in original, "Widget PR link not found"
+                      updated = original
+                  else:
+                      assert original.count(old_url) == 1, "Duplicate widget PR link"
+                      start = len(original.split(old_url, 1)[0].encode("utf-16-le")) // 2
+                      delta = len(new_url) - len(old_url)
+                      entities = message.entities or []
+                      for entity in entities:
+                          if entity.offset >= start + len(old_url):
+                              entity.offset += delta
+                          elif entity.offset <= start and entity.offset + entity.length >= start + len(old_url):
+                              entity.length += delta
+                      updated = original.replace(old_url, new_url, 1)
                       try:
-                          await client.edit_message(channel, message.id, updated, parse_mode=None, link_preview=False)
+                          await client.edit_message(channel, message.id, updated, parse_mode=None, formatting_entities=entities, link_preview=False)
                       except Exception as error:
                           if type(error).__name__ != "TypeNotFoundError":
                               raise
                   checked = await client.get_messages(channel, ids=107)
-                  assert normalize(checked.raw_text) == updated
+                  assert checked.raw_text == updated
                   print("Verified edit to channel message", checked.id)
 
           asyncio.run(main())
