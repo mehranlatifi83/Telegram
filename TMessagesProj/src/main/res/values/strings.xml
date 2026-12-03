@@ -6987,6 +6987,8 @@
     <string name="StoryWidgetPhoto">Photo</string>
     <string name="StoryWidgetLink">Link</string>
     <string name="StoryWidgetCaptions">Captions</string>
+    <string name="AccDescrPreviousCaption">Previous caption</string>
+    <string name="AccDescrNextCaption">Next caption</string>
     <string name="StoryCaptionsDownloading">Downloading %s Model…</string>
     <string name="StoryCaptionsDownloadingSize">%1$s / %2$s</string>
     <string name="StoryCaptionsFailed">Couldn\'t make captions for this video.</string>
