@@ -157,6 +157,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         sb.append(formatString(R.string.AccDescrDocumentType, fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT)));
                     }
                 }
+                cell.appendPassAccessibilityText(sb);
                 if (cell.currentMessageObject.richLayout != null && !cell.currentMessageObject.richLayout.blocks.isEmpty()) {
                     for (RichMessageLayout.RichBlock block : cell.currentMessageObject.richLayout.blocks) {
                         if (!block.isVisible()) {
