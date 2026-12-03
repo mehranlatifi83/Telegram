@@ -17021,6 +17021,24 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         drawPkPass = true;
     }
 
+    void appendPassAccessibilityText(SpannableStringBuilder text) {
+        if (!drawPkPass || !pkPassReady || documentAttach == null) return;
+        PkPass pass = PkPassLoader.get(documentAttach.id);
+        if (pass == null) return;
+        if (!TextUtils.isEmpty(pass.organizationName)) text.append("\n").append(pass.organizationName);
+        if (!TextUtils.isEmpty(pass.description)) text.append("\n").append(pass.description);
+        for (PkPass.Field[] fields : new PkPass.Field[][] {pass.headerFields, pass.primaryFields, pass.secondaryFields, pass.auxiliaryFields}) {
+            if (fields == null) continue;
+            for (PkPass.Field field : fields) {
+                if (field == null || TextUtils.isEmpty(field.value)) continue;
+                text.append("\n");
+                if (!TextUtils.isEmpty(field.label)) text.append(field.label).append(": ");
+                text.append(field.value);
+            }
+        }
+        if (!TextUtils.isEmpty(pass.barcodeAltText)) text.append("\n").append(pass.barcodeAltText);
+    }
+
     private void requestPkPass(MessageObject messageObject) {
         PkPassLoader.load(currentAccount, messageObject, () -> {
             if (currentMessageObject != messageObject || !drawPkPass || delegate == null) {
@@ -17028,6 +17046,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             if (PkPassLoader.get(messageObject.getDocument().id) != null) {
                 // from the placeholder height to the card's own one, animated by the list
+                accessibilityText = null;
                 pkPassFromHeight = pkPassHeight;
                 pkPassAnimateIn = true;
                 delegate.forceUpdate(this, false);
