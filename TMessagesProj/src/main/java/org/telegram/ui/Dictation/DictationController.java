@@ -170,6 +170,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
     private static final long PULSE_MS = 1200, PULSE_COOLDOWN = 1000;
     private long lastLoudTime, busyStart, formingGlowUntil;
     private boolean glowOn;
+    private boolean accessibilityCanSend;
     private AnimatedFloat glowT;
     private final RectF bubble = new RectF();
     private final Rect tmp = new Rect();
@@ -539,7 +540,10 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         setGlow(true);
         setFadingEdge(true);
         // the round ■ island flies out of the record circle to its place above the blue button
-        if (!embedded) controls.setStopIsland(true);
+        if (!embedded) {
+            controls.setStopIsland(true);
+            controls.focusStopButton();
+        }
         final String single = DictationAsr.singleLanguage(); // one language picked: shown right away, no "Detecting…"
         overlay.setLanguage(single != null ? shownName(single) : null);
         overlay.setDetected(DictationAsr.isShowDetected() ? NO_VERDICT : null);
@@ -639,6 +643,11 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         selfEdit = true;
         textAnimator.setRegionText(regionStart, part, regionStable);
         selfEdit = false;
+        final boolean canSend = canSend();
+        if (canSend != accessibilityCanSend) {
+            accessibilityCanSend = canSend;
+            controls.updateAccessibility();
+        }
     }
 
     @Override
@@ -658,6 +667,10 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         final android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && etR != null) imm.restartInput(etR);
         recognizer = null;
+        if (AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+            etR.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            etR.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
         if (error != null) { // the recogniser's error is for the logs only (finish() logs it too): no toast
             FileLog.d("Dictation: stopped with error: " + error);
         }
@@ -760,6 +773,9 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         setListReserve(false);
         setState(IDLE);
         host.onActiveChanged();
+        if (AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+            host.getEditText().performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
     }
 
     private void trimTrailingSpace() {
@@ -780,6 +796,13 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         controls.setRightMode(DictationControlsView.RIGHT_DOTS);
         controls.setCancelShown(false);
         if (recognizer != null) recognizer.stop();
+    }
+
+    @Override
+    public boolean canSend() {
+        final Editable text = host.getEditText().getText();
+        return state == READY || state == LISTENING && text != null
+            && (regionLength() > 0 || fullConsumed > 0) && text.toString().trim().length() > 0;
     }
 
     @Override

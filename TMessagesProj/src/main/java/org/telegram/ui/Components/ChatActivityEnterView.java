@@ -2146,6 +2146,19 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         // [DICTATION] the "→A" target, diagonally up-left of the mic; appears with the lock pill, grows + fills blue when aimed at
         private final RectF dictTargetRect = new RectF();
+        private final RectF dictTargetAccessibilityRect = new RectF();
+        private boolean dictTargetAccessible;
+
+        private void updateDictationAccessibility(boolean visible) {
+            if (dictTargetAccessible == visible) return;
+            dictTargetAccessible = visible;
+            virtualViewHelper.invalidateRoot();
+        }
+
+        private boolean isDictationTargetAccessible() {
+            return dictTargetAccessible && !dictTargetAccessibilityRect.isEmpty()
+                && !sendButtonVisible && canSwitchRecordingToDictation();
+        }
         private boolean dictTapPressed;
         private BlurredBackgroundDrawable dictTargetGlass;
         private final Paint dictFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2288,6 +2301,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             final float vis = Math.max(0f, s) * shown;
             if (vis <= 0.01f) {
                 dictTargetRect.setEmpty();
+                dictTargetAccessibilityRect.setEmpty();
+                updateDictationAccessibility(false);
                 return;
             }
             buildDictPaths();
@@ -2308,6 +2323,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             // appears / hides like the lock pill: scale + fade, gathering towards the mic (pivot on the gesture axis,
             // between the pill and the mic) so it reads as folding back into it
             final float micY = offset + dp(170) + dy;
+            final float pivotX = lerp(tx, cx, 0.6f), pivotY = lerp(ty, micY, 0.6f);
+            final float half = (l + w) * (float) Math.sqrt(0.5) * sc / 2f;
+            final float accessibilityX = pivotX + (tx - pivotX) * sc, accessibilityY = pivotY + (ty - pivotY) * sc;
+            dictTargetAccessibilityRect.set(accessibilityX - half, accessibilityY - half, accessibilityX + half, accessibilityY + half);
+            updateDictationAccessibility(avail && vis > 0.5f);
             final int dictLayer = vis < 0.999f ? canvas.saveLayerAlpha(tx - l, ty - l, cx + dp(30), micY + dp(30), (int) (255 * vis)) : -1;
             canvas.scale(sc, sc, lerp(tx, cx, 0.6f), lerp(ty, micY, 0.6f));
             final int accent = getThemedColor(Theme.key_chat_messagePanelSend);
@@ -2491,7 +2511,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         @Override
         protected boolean dispatchHoverEvent(MotionEvent event) {
-            return super.dispatchHoverEvent(event) || virtualViewHelper.dispatchHoverEvent(event);
+            return virtualViewHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
         }
 
         private BlurredBackgroundColorProviderThemed colorProvider;
@@ -2866,11 +2886,15 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f) && onceRect.contains(x, y)) {
                     return 4;
                 }
-                return HOST_ID;
+                if (isDictationTargetAccessible() && dictTargetAccessibilityRect.contains(x, y)) {
+                    return 5;
+                }
+                return INVALID_ID;
             }
 
             @Override
             protected void getVisibleVirtualViews(List<Integer> list) {
+                if (isDictationTargetAccessible()) list.add(5);
                 if (sendButtonVisible) {
                     list.add(2);
                 }
@@ -2881,10 +2905,17 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
-                if (id == 2) {
+                if (id == 5) {
+                    dictTargetAccessibilityRect.roundOut(rect);
+                    info.setBoundsInParent(rect);
+                    info.setClassName("android.widget.Button");
+                    info.setText(getString(R.string.AccActionSwitchToDictation));
+                    info.setClickable(true);
+                    info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+                } else if (id == 2) {
                     rect.set((int) pauseRect.left, (int) pauseRect.top, (int) pauseRect.right, (int) pauseRect.bottom);
                     info.setBoundsInParent(rect);
-                    info.setText(getString(transformToSeekbar > .5f ? R.string.AccActionResume : R.string.AccActionPause));
+                    info.setText(getString((dictHold() ? dictPaused : transformToSeekbar > .5f) ? R.string.AccActionResume : R.string.AccActionPause));
                 } else if (id == 4) {
                     rect.set((int) onceRect.left, (int) onceRect.top, (int) onceRect.right, (int) onceRect.bottom);
                     info.setBoundsInParent(rect);
@@ -2894,6 +2925,15 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+                if (id == 5) {
+                    if (action != AccessibilityNodeInfoCompat.ACTION_CLICK || !isDictationTargetAccessible()) return false;
+                    startDictationFromRecording(true, true);
+                    return true;
+                }
+                if (id == 2 && action == AccessibilityNodeInfoCompat.ACTION_CLICK && dictHold() && recordingAudioVideo) {
+                    dictTogglePause();
+                    return true;
+                }
                 return true;
             }
         }
@@ -3810,7 +3850,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         @Override
         protected boolean dispatchHoverEvent(MotionEvent event) {
-            return super.dispatchHoverEvent(event) || virtualViewHelper.dispatchHoverEvent(event);
+            return virtualViewHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
         }
 
         public void setTransformToSeekbar(float value) {
@@ -3909,6 +3949,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (id == 1) {
                     info.setBoundsInParent(sendRect);
                     info.setText(getString("Send", R.string.Send));
+                    if (canSwitchRecordingToDictation()) {
+                        info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.acc_action_start_dictation,
+                            getString(R.string.AccActionSwitchToDictation)));
+                    } else if (dictHold() && recordingAudioVideo) {
+                        info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.acc_action_stop_dictation,
+                            getString(R.string.AccActionStopDictation)));
+                    }
                 } else if (id == 2) {
                     rect.set((int) pauseRect.left, (int) pauseRect.top, (int) pauseRect.right, (int) pauseRect.bottom);
                     info.setBoundsInParent(rect);
@@ -3928,6 +3975,23 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+                if (id == 1 && action == R.id.acc_action_start_dictation) {
+                    if (!canSwitchRecordingToDictation()) return false;
+                    startDictationFromRecording(true, true);
+                    return true;
+                }
+                if (dictHold() && recordingAudioVideo && isSendButtonVisible()) {
+                    if (id == 1 && action == R.id.acc_action_stop_dictation) {
+                        dictRecordingStop();
+                        return true;
+                    }
+                    if (action == AccessibilityNodeInfoCompat.ACTION_CLICK) {
+                        if (id == 1) dictVoiceSend();
+                        else if (id == 3) dictVoiceDiscard();
+                        else return false;
+                        return true;
+                    }
+                }
                 return true;
             }
         }
@@ -4346,6 +4410,43 @@ public class ChatActivityEnterView extends FrameLayout implements
         textFieldContainer.addView(sendButtonContainer, LayoutHelper.createFrame(100, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
 
         audioVideoButtonContainer = new FrameLayout(context) {
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName("android.widget.ImageButton");
+                if (recordCircle != null && recordCircle.isSendButtonVisible()) info.setContentDescription(getString(R.string.Send));
+                if (canStartDictation() || canSwitchRecordingToDictation()) {
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_start_dictation,
+                        getString(canSwitchRecordingToDictation() ? R.string.AccActionSwitchToDictation : R.string.AccActionStartDictation)));
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(int action, Bundle arguments) {
+                if (action == R.id.acc_action_start_dictation) {
+                    if (canSwitchRecordingToDictation()) {
+                        startDictationFromRecording(true, true);
+                        return true;
+                    }
+                    if (!canStartDictation()) return false;
+                    if (Build.VERSION.SDK_INT >= 23 && parentActivity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        parentActivity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3);
+                        return true;
+                    }
+                    createRecordCircle();
+                    if (dictHold()) {
+                        calledRecordRunnable = true;
+                        startDictRecording();
+                        sendButtonVisible = true;
+                        startLockTransition();
+                    } else {
+                        startDictationFromRecording(true, true);
+                    }
+                    return true;
+                }
+                return super.performAccessibilityAction(action, arguments);
+            }
 
             @Override
             public void setVisibility(int visibility) {
@@ -8980,6 +9081,19 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     // [DICTATION] ------------------------------------------------------------------------------------------------
+    private boolean canStartDictation() {
+        return !destroyed && parentActivity != null && !isLiveComment && editingMessageObject == null && sendPlainEnabled
+            && !recordingAudioVideo && (dictation == null || !dictation.isActive())
+            && audioVideoButtonContainer != null && audioVideoButtonContainer.getAlpha() > 0.5f
+            && audioVideoSendButton != null && audioVideoSendButton.isShown() && audioVideoSendButton.getAlpha() > 0.5f
+            && (dictHold() || dictationTargetAvailable());
+    }
+
+    private boolean canSwitchRecordingToDictation() {
+        return !destroyed && recordingAudioVideo && !canceledByGesture && transformToSeekbar == 0
+            && (dictation == null || !dictation.isActive()) && dictationSlideAvailable();
+    }
+
     private boolean dictationTargetAvailable() {
         return org.telegram.ui.Dictation.Dictation.isEnabled() && parentFragment != null && messageEditText != null
             && !(hasRecordVideo && isInVideoMode()) && sendVoiceEnabled;
@@ -9035,7 +9149,11 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void startDictationFromRecording(boolean haptic) {
-        if (!dictationSlideAvailable()) return; // no speech recognition service on this device / [VOICE-FIELD] the field look
+        startDictationFromRecording(haptic, false);
+    }
+
+    private void startDictationFromRecording(boolean haptic, boolean fromAccessibility) {
+        if (fromAccessibility ? !dictationTargetAvailable() || dictHoldMode : !dictationSlideAvailable()) return; // no speech recognition service on this device / [VOICE-FIELD] the field look
         dictAiming = dictHover = false;
         dictAim = 0;
         float[] dot = null, circle = null;
