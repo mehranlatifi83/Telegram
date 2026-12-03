@@ -171,6 +171,7 @@ public class WalletStakeFragment extends UniversalFragment implements Notificati
         final ImageView helpView = new ImageView(context);
         helpView.setScaleType(ImageView.ScaleType.CENTER);
         helpView.setImageResource(R.drawable.msg_help);
+        helpView.setContentDescription(getString(R.string.SettingsHelp));
         ThemeBind.colorFilter(helpView, Theme.key_windowBackgroundWhiteGrayText2, getResourceProvider(), PorterDuff.Mode.SRC_IN);
         ThemeBind.selectorBackground(helpView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_CIRCLE_20DP), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
         helpView.setOnClickListener(v -> {
@@ -206,6 +207,17 @@ public class WalletStakeFragment extends UniversalFragment implements Notificati
         center.addView(amountInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 16, 0, 16, 0));
         amountInput.setCurrency(GramWallet.getInstance(currentAccount), false);
         amountEdit = amountInput.getEditText();
+        amountEdit.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                final CharSequence error = problem(amount());
+                if (!TextUtils.isEmpty(error)) {
+                    info.setContentInvalid(true);
+                    info.setError(error.toString());
+                }
+            }
+        });
         amountEdit.setFilters(new InputFilter[]{(source, start, end, dest, dstart, dend) -> {
             final String value = dest.subSequence(0, dstart).toString() + source.subSequence(start, end) + dest.subSequence(dend, dest.length());
             final int decimalIndex = Math.max(value.indexOf('.'), value.indexOf(','));
@@ -562,6 +574,9 @@ public class WalletStakeFragment extends UniversalFragment implements Notificati
         if (problem != null || amount <= 0 || GramWalletStaking.getInstance(currentAccount).isUpdating()) {
             BotWebViewVibrationEffect.APP_ERROR.vibrate();
             AndroidUtilities.shakeViewSpring(TextUtils.isEmpty(problem) ? amountEdit : errorView, shakeDp = -shakeDp);
+            if (!TextUtils.isEmpty(problem) && AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+                amountEdit.announceForAccessibility(problem.toString());
+            }
             return;
         }
         // a send of this device still on its way blocks staking (problem()), so stake_all reads a balance that includes it
