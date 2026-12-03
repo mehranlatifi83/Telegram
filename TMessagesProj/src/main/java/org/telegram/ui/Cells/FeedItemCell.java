@@ -109,6 +109,8 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         default String getTranslateFrom(MessageObject message) { return null; }
         /** [NEWS-TRANSLATE] Show Original / Show Translation. */
         default void toggleTranslation(MessageObject message) {}
+        boolean onOpenGallery(FeedItemCell cell, int index);
+        boolean onAccessibilityPostAction(FeedItemCell cell, int action);
     }
 
     private final int currentAccount;
@@ -614,6 +616,25 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
 
     public MessageObject getMessage() {
         return message;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (host == null || message == null) return;
+        final boolean expanded = progress > .5f;
+        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+            expanded ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND,
+            LocaleController.getString(expanded ? R.string.NewsCollapsePost : R.string.NewsExpandPost)));
+        if (isCut()) {
+            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                R.id.acc_action_news_show_more, LocaleController.getString(R.string.ShowMore)));
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+        return host != null && host.onAccessibilityPostAction(this, action) || super.performAccessibilityAction(action, arguments);
     }
 
     public void setHost(Host host) {
@@ -1241,6 +1262,24 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
                 if (set && !thumb && progress >= 1f) post(this::requestLayout);
             });
             image.setTag(galleryImages.size());
+            image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            image.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(view, info);
+                    info.setClassName(android.widget.Button.class.getName());
+                    info.setClickable(true);
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                }
+
+                @Override
+                public boolean performAccessibilityAction(View view, int action, android.os.Bundle arguments) {
+                    if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && host != null && progress >= 1f) {
+                        return host.onOpenGallery(FeedItemCell.this, (int) view.getTag());
+                    }
+                    return super.performAccessibilityAction(view, action, arguments);
+                }
+            });
             galleryImages.add(image);
             strip.addView(image);
             TextView duration = durationLabel(getContext());
@@ -1256,6 +1295,10 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             image.setVisibility(visible ? VISIBLE : GONE);
             String text = visible ? videoDuration(media.get(i)) : null;
             ((DurationLabel) duration).reset();
+            image.setContentDescription(visible
+                ? LocaleController.getString(media.get(i).isVideo() ? R.string.AttachVideo : R.string.AttachPhoto)
+                    + ", " + (i + 1) + "/" + media.size() + (TextUtils.isEmpty(text) ? "" : ", " + text)
+                : null);
             duration.setText(text);
             duration.setVisibility(TextUtils.isEmpty(text) ? GONE : VISIBLE);
             // A video that plays in the gallery wears no play button; one that doesn't (autoplay off, not loadable) does.

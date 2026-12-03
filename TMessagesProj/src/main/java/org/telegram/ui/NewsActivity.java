@@ -3429,6 +3429,28 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             links.onLongClick(body, message, album, span);
         }
 
+        @Override public boolean onAccessibilityPostAction(FeedItemCell cell, int action) {
+            MessageObject message = cell.getMessage();
+            if (message == null || isRowMorphing(page, message)) return false;
+            if (action == R.id.acc_action_news_show_more && cell.isCut()) {
+                revealMore(page, message);
+                return true;
+            }
+            final int expectedAction = cell.getProgress() > .5f
+                ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE
+                : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND;
+            if (action != expectedAction) return false;
+            toggleRow(page, cell);
+            return true;
+        }
+
+        @Override public boolean onOpenGallery(FeedItemCell cell, int index) {
+            MessageObject message = cell.getMessage();
+            if (message == null || isRowMorphing(page, message) || index < 0 || index >= cell.getMedia().size()) return false;
+            openGallery(page, cell, index);
+            return true;
+        }
+
         @Override public boolean onLink(MessageObject message, ClickableSpan span) {
             // App fix: a mention by name opens the profile as in a chat (the span would open a browser page with the user's
             // id); a user not loaded opens nothing, as in a chat.
