@@ -1,0 +1,97 @@
+name: Add a release link to an existing channel caption
+
+on:
+  workflow_dispatch:
+    inputs:
+      message_id:
+        description: Existing channel post
+        type: string
+        required: true
+      expected_file:
+        description: Exact filename of the existing post
+        type: string
+        required: true
+      expected_caption:
+        description: Current caption to preserve
+        type: string
+        required: true
+      release_url:
+        description: Published release link to insert before the signature
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  edit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Edit the caption
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_BOT_SESSION: ${{ secrets.TG_BOT_SESSION }}
+          TG_CHANNEL_ID: ${{ secrets.TG_CHANNEL_ID }}
+          MESSAGE_ID: ${{ inputs.message_id }}
+          EXPECTED_FILE: ${{ inputs.expected_file }}
+          EXPECTED_CAPTION: ${{ inputs.expected_caption }}
+          RELEASE_URL: ${{ inputs.release_url }}
+        shell: bash
+        run: |
+          pip install --quiet telethon==1.40.0
+          cat > /tmp/edit_caption.py <<'PY'
+          import asyncio, copy, os
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+          from telethon.tl.types import MessageEntityUrl
+
+          def units(text):
+              return len(text.encode("utf-16-le")) // 2
+
+          async def main():
+              channel = int(os.environ["TG_CHANNEL_ID"])
+              assert channel == -1002043931890, "unexpected publication channel"
+              url = os.environ["RELEASE_URL"]
+              assert url.startswith("https://github.com/mehranlatifi83/Telegram/releases/tag/"), "unexpected release URL"
+              client = TelegramClient(StringSession(os.environ["TG_BOT_SESSION"]), int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
+              await client.connect()
+              try:
+                  message = await client.get_messages(channel, ids=int(os.environ["MESSAGE_ID"]))
+                  assert message and message.file and message.file.name == os.environ["EXPECTED_FILE"], "unexpected channel attachment"
+                  original = message.raw_text or ""
+                  if url in original:
+                      print("Release link already present in message", message.id)
+                      return
+                  assert original == os.environ["EXPECTED_CAPTION"], "caption changed since it was read"
+                  position = original.rfind("@mehran_latifi")
+                  if position < 0:
+                      position = len(original)
+                  insertion = ("" if position == 0 or original[:position].endswith("\n") else "\n") + "لینک این نسخه در گیتهاب:\n" + url + "\n"
+                  updated = original[:position] + insertion + original[position:]
+                  start, added = units(original[:position]), units(insertion)
+                  entities = copy.deepcopy(message.entities or [])
+                  for entity in entities:
+                      if entity.offset >= start:
+                          entity.offset += added
+                      elif entity.offset + entity.length > start:
+                          entity.length += added
+                  entities.append(MessageEntityUrl(offset=start + units(insertion[:insertion.index(url)]), length=units(url)))
+                  entities.sort(key=lambda entity: entity.offset)
+                  document_id = message.document.id
+                  try:
+                      await client.edit_message(channel, message.id, updated, parse_mode=None, formatting_entities=entities, link_preview=False)
+                  except Exception as error:
+                      if type(error).__name__ != "TypeNotFoundError":
+                          raise
+                  checked = await client.get_messages(channel, ids=message.id)
+                  assert checked.raw_text == updated, "caption verification failed"
+                  assert checked.document.id == document_id, "attachment changed"
+                  print("Updated caption of message", message.id, "and verified the original attachment was preserved")
+              finally:
+                  await client.disconnect()
+
+          asyncio.run(main())
+          PY
+          python /tmp/edit_caption.py
