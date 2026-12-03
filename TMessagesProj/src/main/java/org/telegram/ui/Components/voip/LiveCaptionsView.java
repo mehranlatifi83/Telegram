@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,6 +32,8 @@ import androidx.annotation.NonNull;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -45,7 +48,7 @@ import java.util.ArrayList;
 
 /** Group call live captions: a bubble per sentence, in the call messages' style but left-aligned, so a growing
  *  sentence reads from a fixed start. The newest at the bottom; the words form like dictated ones. */
-public class LiveCaptionsView extends LinearLayout {
+public class LiveCaptionsView extends FrameLayout {
 
     private static final int MAX_BUBBLES = 3;
     private static final long KEEP_ENDED = 5000; // ms an ended sentence stays
@@ -56,14 +59,18 @@ public class LiveCaptionsView extends LinearLayout {
     private View blurRoot;
     private Runnable onContentHeightChanged;
     private int contentHeight;
-    private CaptionCell captionFocusAnchor, followedCaption;
+    private final LinearLayout bubbles;
+    private final View captionReader;
+    private CaptionCell followedCaption;
     private long announcedId, announcedPeer;
     private String announcedText;
     private boolean captionAnnouncementPending;
 
-    private final Runnable announceCaption = () -> {
+    private final Runnable announceCaption = this::announceFocusedCaption;
+
+    private void announceFocusedCaption() {
         captionAnnouncementPending = false;
-        if (captionFocusAnchor == null || !captionFocusAnchor.textView.isAccessibilityFocused() || followedCaption == null) return;
+        if (!captionReader.isAccessibilityFocused() || followedCaption == null) return;
         final CaptionCell next = followedCaption;
         if (next.caption.isEmpty() || next.id == announcedId && next.caption.equals(announcedText)) return;
         final String text = next.peerId != announcedPeer && !next.speakerName.isEmpty()
@@ -71,13 +78,13 @@ public class LiveCaptionsView extends LinearLayout {
         announcedId = next.id;
         announcedPeer = next.peerId;
         announcedText = next.caption;
-        captionFocusAnchor.textView.announceForAccessibility(text);
-    };
+        captionReader.announceForAccessibility(text);
+    }
 
-    private void setCaptionAccessibilityFocus(CaptionCell cell) {
+    private void resetCaptionAnnouncement(CaptionCell cell) {
         removeCallbacks(announceCaption);
         captionAnnouncementPending = false;
-        captionFocusAnchor = followedCaption = cell;
+
         if (cell != null) {
             announcedId = cell.id;
             announcedPeer = cell.peerId;
@@ -87,10 +94,46 @@ public class LiveCaptionsView extends LinearLayout {
 
     public LiveCaptionsView(Context context) {
         super(context);
-        setOrientation(VERTICAL);
-        setGravity(Gravity.BOTTOM);
-        setPadding(dp(22), 0, dp(22), 0);
         setClipToPadding(false);
+        bubbles = new LinearLayout(context);
+        bubbles.setOrientation(LinearLayout.VERTICAL);
+        bubbles.setGravity(Gravity.BOTTOM);
+        bubbles.setPadding(dp(22), 0, dp(22), 0);
+        bubbles.setClipToPadding(false);
+        bubbles.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        addView(bubbles, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        // One accessibility view for the stream, independent of the lifetime of the drawn bubbles.
+        captionReader = new View(context) {
+            @Override
+            public void sendAccessibilityEventUnchecked(AccessibilityEvent event) {
+                final int type = event.getEventType();
+                if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
+                    resetCaptionAnnouncement(followedCaption);
+                } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
+                    resetCaptionAnnouncement(null);
+                }
+                super.sendAccessibilityEventUnchecked(event);
+                if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED && cells.isEmpty()) {
+                    followedCaption = null;
+                    setVisibility(GONE);
+                }
+            }
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName(TextView.class.getName());
+                final CaptionCell cell = followedCaption;
+                info.setContentDescription(cell == null || cell.caption.isEmpty()
+                    ? LocaleController.getString(R.string.SpeechToTextLiveCaptions)
+                    : cell.speakerName.isEmpty() ? cell.caption : cell.speakerName + ", " + cell.caption);
+            }
+        };
+        captionReader.setFocusable(true);
+        captionReader.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        captionReader.setVisibility(GONE);
+        addView(captionReader, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM));
 
         final LayoutTransition t = new LayoutTransition();
         t.enableTransitionType(LayoutTransition.CHANGING);
@@ -108,7 +151,7 @@ public class LiveCaptionsView extends LinearLayout {
         t.setStartDelay(LayoutTransition.CHANGE_APPEARING, 0);
         t.setStartDelay(LayoutTransition.DISAPPEARING, 0);
         t.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0);
-        setLayoutTransition(t);
+        bubbles.setLayoutTransition(t);
     }
 
     public void setRenderNode(View blurRoot, RenderNode renderNode, float scale) {
@@ -126,6 +169,14 @@ public class LiveCaptionsView extends LinearLayout {
         return contentHeight;
     }
 
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        final int firstBubbleTop = cells.isEmpty() ? getHeight() : cells.get(0).getTop();
+        captionReader.layout(0, Math.max(0, Math.min(firstBubbleTop, getHeight() - dp(48))),
+            getWidth(), getHeight());
+    }
+
     /** Sentence {@code id} of {@code peerId} reads {@code text}; {@code ended}: it is complete. */
     public void setCaption(int currentAccount, long peerId, long id, String text, boolean ended) {
         CaptionCell cell = null;
@@ -141,20 +192,24 @@ public class LiveCaptionsView extends LinearLayout {
             cell = new CaptionCell(getContext(), id);
             cell.setPeer(currentAccount, peerId);
             cells.add(cell);
-            addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
+            bubbles.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
         }
         cell.setText(text);
         cell.ended = ended;
         cell.updated = SystemClock.uptimeMillis();
-        // The focused bubble stays in place. New sentences can be read from it even when they
-        // appear in a different bubble; a late update to an older sentence does not steal the stream.
-        if (captionFocusAnchor != null && captionFocusAnchor.textView.isAccessibilityFocused()
-                && (newSentence || cell == followedCaption)) {
+        if (newSentence || cell == followedCaption || followedCaption == null) {
             followedCaption = cell;
-            if (!captionAnnouncementPending && !cell.caption.isEmpty()
-                    && (cell.id != announcedId || !cell.caption.equals(announcedText))) {
-                captionAnnouncementPending = true;
-                postDelayed(announceCaption, 700);
+            if (captionReader.getVisibility() != VISIBLE && !cell.caption.isEmpty()) {
+                captionReader.setVisibility(VISIBLE);
+            }
+            if (captionReader.isAccessibilityFocused()) {
+                if (!captionAnnouncementPending && !cell.caption.isEmpty()
+                        && (cell.id != announcedId || !cell.caption.equals(announcedText))) {
+                    captionAnnouncementPending = true;
+                    postDelayed(announceCaption, 700);
+                }
+            } else {
+                captionReader.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
             }
         }
         trimCaptions();
@@ -163,36 +218,37 @@ public class LiveCaptionsView extends LinearLayout {
 
     private void trimCaptions() {
         while (cells.size() > MAX_BUBBLES) {
-            CaptionCell oldest = null;
-            boolean holdingFocus = false;
+            CaptionCell oldest = cells.get(0);
             for (CaptionCell cell : cells) {
-                if (cell.isCaptionFocused()) {
-                    holdingFocus = true;
-                } else if (oldest == null || cell.ended && !oldest.ended) {
+                if (cell.ended) {
                     oldest = cell;
+                    break;
                 }
             }
-            // Keep the normal number of live captions alongside the one being read.
-            if (oldest == null || holdingFocus && cells.size() <= MAX_BUBBLES + 1 && !oldest.ended) break;
             removeCell(oldest);
         }
     }
 
     public void clear() {
-        setCaptionAccessibilityFocus(null);
+        resetCaptionAnnouncement(null);
         for (CaptionCell c : new ArrayList<>(cells)) removeCell(c);
+        followedCaption = null;
+        captionReader.setVisibility(GONE);
     }
 
     private void removeCell(CaptionCell c) {
-        if (captionFocusAnchor == c) setCaptionAccessibilityFocus(null);
         cells.remove(c);
-        removeView(c);
+        bubbles.removeView(c);
+        if (cells.isEmpty() && !captionReader.isAccessibilityFocused()) {
+            followedCaption = null;
+            captionReader.setVisibility(GONE);
+        }
     }
 
     private final Runnable cleanup = () -> {
         final long now = SystemClock.uptimeMillis();
         for (CaptionCell c : new ArrayList<>(cells)) {
-            if (c.ended && now - c.updated > KEEP_ENDED && !c.isCaptionFocused()) removeCell(c);
+            if (c.ended && now - c.updated > KEEP_ENDED) removeCell(c);
         }
         trimCaptions();
         scheduleCleanup();
@@ -207,8 +263,8 @@ public class LiveCaptionsView extends LinearLayout {
     protected void dispatchDraw(@NonNull Canvas canvas) {
         super.dispatchDraw(canvas);
         float top = getHeight();
-        for (int i = 0; i < getChildCount(); i++) {
-            final View v = getChildAt(i);
+        for (int i = 0; i < bubbles.getChildCount(); i++) {
+            final View v = bubbles.getChildAt(i);
             if (v.getVisibility() == VISIBLE && v.getAlpha() > 0f) top = Math.min(top, v.getY() - dp(6));
         }
         final int h = Math.max(0, Math.round(getHeight() - top));
@@ -225,7 +281,7 @@ public class LiveCaptionsView extends LinearLayout {
 
     @Override
     protected void onDetachedFromWindow() {
-        setCaptionAccessibilityFocus(null);
+        resetCaptionAnnouncement(null);
         super.onDetachedFromWindow();
         removeCallbacks(cleanup);
     }
@@ -252,33 +308,13 @@ public class LiveCaptionsView extends LinearLayout {
         private String caption = "", speakerName = "";
         private long peerId;
 
-        boolean isCaptionFocused() {
-            return textView.isAccessibilityFocused() || textView.hasFocus();
-        }
-
         private int targetWidth, targetHeight;
         private boolean measured;
 
         CaptionCell(Context context, long id) {
             super(context);
             this.id = id;
-            textView = new TextView(context) {
-                @Override
-                public void sendAccessibilityEventUnchecked(AccessibilityEvent event) {
-                    final int type = event.getEventType();
-                    if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
-                    if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
-                        setCaptionAccessibilityFocus(CaptionCell.this);
-                    } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED
-                            && captionFocusAnchor == CaptionCell.this) {
-                        setCaptionAccessibilityFocus(null);
-                    }
-                    super.sendAccessibilityEventUnchecked(event);
-                }
-            };
-            textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-            textView.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
-            textView.setFocusable(true);
+            textView = new TextView(context);
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             textView.setTextColor(Color.WHITE);
             textView.setIncludeFontPadding(false);
