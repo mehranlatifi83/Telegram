@@ -56,6 +56,34 @@ public class LiveCaptionsView extends LinearLayout {
     private View blurRoot;
     private Runnable onContentHeightChanged;
     private int contentHeight;
+    private CaptionCell captionFocusAnchor, followedCaption;
+    private long announcedId, announcedPeer;
+    private String announcedText;
+    private boolean captionAnnouncementPending;
+
+    private final Runnable announceCaption = () -> {
+        captionAnnouncementPending = false;
+        if (captionFocusAnchor == null || !captionFocusAnchor.textView.isAccessibilityFocused() || followedCaption == null) return;
+        final CaptionCell next = followedCaption;
+        if (next.caption.isEmpty() || next.id == announcedId && next.caption.equals(announcedText)) return;
+        final String text = next.peerId != announcedPeer && !next.speakerName.isEmpty()
+            ? next.speakerName + ", " + next.caption : next.caption;
+        announcedId = next.id;
+        announcedPeer = next.peerId;
+        announcedText = next.caption;
+        captionFocusAnchor.textView.announceForAccessibility(text);
+    };
+
+    private void setCaptionAccessibilityFocus(CaptionCell cell) {
+        removeCallbacks(announceCaption);
+        captionAnnouncementPending = false;
+        captionFocusAnchor = followedCaption = cell;
+        if (cell != null) {
+            announcedId = cell.id;
+            announcedPeer = cell.peerId;
+            announcedText = cell.caption;
+        }
+    }
 
     public LiveCaptionsView(Context context) {
         super(context);
@@ -107,7 +135,8 @@ public class LiveCaptionsView extends LinearLayout {
                 break;
             }
         }
-        if (cell == null) {
+        final boolean newSentence = cell == null;
+        if (newSentence) {
             if (text == null || text.trim().isEmpty()) return;
             cell = new CaptionCell(getContext(), id);
             cell.setPeer(currentAccount, peerId);
@@ -117,6 +146,17 @@ public class LiveCaptionsView extends LinearLayout {
         cell.setText(text);
         cell.ended = ended;
         cell.updated = SystemClock.uptimeMillis();
+        // The focused bubble stays in place. New sentences can be read from it even when they
+        // appear in a different bubble; a late update to an older sentence does not steal the stream.
+        if (captionFocusAnchor != null && captionFocusAnchor.textView.isAccessibilityFocused()
+                && (newSentence || cell == followedCaption)) {
+            followedCaption = cell;
+            if (!captionAnnouncementPending && !cell.caption.isEmpty()
+                    && (cell.id != announcedId || !cell.caption.equals(announcedText))) {
+                captionAnnouncementPending = true;
+                postDelayed(announceCaption, 700);
+            }
+        }
         trimCaptions();
         scheduleCleanup();
     }
@@ -139,10 +179,12 @@ public class LiveCaptionsView extends LinearLayout {
     }
 
     public void clear() {
+        setCaptionAccessibilityFocus(null);
         for (CaptionCell c : new ArrayList<>(cells)) removeCell(c);
     }
 
     private void removeCell(CaptionCell c) {
+        if (captionFocusAnchor == c) setCaptionAccessibilityFocus(null);
         cells.remove(c);
         removeView(c);
     }
@@ -183,6 +225,7 @@ public class LiveCaptionsView extends LinearLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        setCaptionAccessibilityFocus(null);
         super.onDetachedFromWindow();
         removeCallbacks(cleanup);
     }
@@ -206,20 +249,13 @@ public class LiveCaptionsView extends LinearLayout {
         private final RectF bubble = new RectF();
         private final Path bubblePath = new Path();
         private int nameLength;
-        private String caption = "", announcedCaption = "";
-        private boolean captionEventPending;
+        private String caption = "", speakerName = "";
+        private long peerId;
 
         boolean isCaptionFocused() {
             return textView.isAccessibilityFocused() || textView.hasFocus();
         }
 
-        private final Runnable announceCaption = () -> {
-            captionEventPending = false;
-            if (!textView.isAccessibilityFocused()) return;
-            if (caption.isEmpty() || caption.equals(announcedCaption)) return;
-            announcedCaption = caption;
-            textView.announceForAccessibility(caption);
-        };
         private int targetWidth, targetHeight;
         private boolean measured;
 
@@ -232,10 +268,10 @@ public class LiveCaptionsView extends LinearLayout {
                     final int type = event.getEventType();
                     if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
                     if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
-                        announcedCaption = caption;
-                    } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
-                        CaptionCell.this.removeCallbacks(announceCaption);
-                        captionEventPending = false;
+                        setCaptionAccessibilityFocus(CaptionCell.this);
+                    } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED
+                            && captionFocusAnchor == CaptionCell.this) {
+                        setCaptionAccessibilityFocus(null);
                     }
                     super.sendAccessibilityEventUnchecked(event);
                 }
@@ -255,6 +291,7 @@ public class LiveCaptionsView extends LinearLayout {
         }
 
         void setPeer(int currentAccount, long peerId) {
+            this.peerId = peerId;
             final TLObject userOrChat = MessagesController.getInstance(currentAccount).getUserOrChat(peerId);
             String name;
             if (userOrChat instanceof TLRPC.User) {
@@ -264,6 +301,7 @@ public class LiveCaptionsView extends LinearLayout {
             } else {
                 name = "";
             }
+            speakerName = name;
             final AvatarDrawable avatarDrawable = new AvatarDrawable();
             avatarDrawable.setInfo(currentAccount, userOrChat);
             avatar.setForUserOrChat(userOrChat, avatarDrawable);
@@ -278,10 +316,6 @@ public class LiveCaptionsView extends LinearLayout {
         void setText(String text) {
             caption = text == null ? "" : text.trim();
             animator.setRegionText(nameLength, caption);
-            if (!caption.equals(announcedCaption) && textView.isAccessibilityFocused() && !captionEventPending) {
-                captionEventPending = true;
-                postDelayed(announceCaption, 700);
-            }
         }
 
         @Override
@@ -359,8 +393,6 @@ public class LiveCaptionsView extends LinearLayout {
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             avatar.onDetachedFromWindow();
-            removeCallbacks(announceCaption);
-            captionEventPending = false;
         }
     }
 }

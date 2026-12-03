@@ -153,4 +153,6 @@
     <string name="AccDescrTopicIconFilter">فیلتر موضوع‌ها بر اساس ایموجی</string>
     <string name="AccDescrTopicIconFilterNamed">فیلتر موضوع‌ها بر اساس %1$s</string>
     <string name="AccDescrLocationHeading">%1$s، جهت %2$d درجه</string>
+    <string name="AccDescrPreviousCaption">زیرنویس قبلی</string>
+    <string name="AccDescrNextCaption">زیرنویس بعدی</string>
 </resources>

@@ -12,6 +12,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -244,14 +245,7 @@ public class CaptionsView extends TextPaintView {
         // turned when the first caption replaced the "…" being touched)
         if (touching) return;
         final long ms = positionProvider.get();
-        StoryCaptions.Segment now = null;
-        for (int i = 0; i < segments.size(); ++i) {
-            final StoryCaptions.Segment s = segments.get(i);
-            if (ms >= s.start && ms < s.end) {
-                now = s;
-                break;
-            }
-        }
+        final StoryCaptions.Segment now = findCaptionAt(ms);
         if (pendingProvider != null) {
             setLoading(now == null && pendingProvider.isPendingAt(ms));
         }
@@ -261,6 +255,10 @@ public class CaptionsView extends TextPaintView {
             settingText = true;
             setText(text);
             settingText = false;
+            if (!isAccessibilityFocused() && getImportantForAccessibility() == IMPORTANT_FOR_ACCESSIBILITY_YES
+                    && AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+                sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            }
         }
         // the word being said
         getEditText().setSpokenWords(now == null ? null : now.words);
@@ -301,15 +299,27 @@ public class CaptionsView extends TextPaintView {
             ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    private StoryCaptions.Segment getAccessibilityCaption() {
-        if (focusedCaption != null) return focusedCaption;
-        if (current != null) return current;
-        final long start = rangeProvider == null ? 0 : rangeProvider.getStart();
-        final long end = rangeProvider == null ? 0 : rangeProvider.getEnd();
+    private StoryCaptions.Segment findCaptionAt(long position) {
         for (StoryCaptions.Segment segment : segments) {
-            if (segment.end > start && (end <= 0 || segment.start < end)) return segment;
+            if (position >= segment.start && position < segment.end) return segment;
         }
         return null;
+    }
+
+    private StoryCaptions.Segment getAccessibilityCaption() {
+        if (isAccessibilityFocused() && focusedCaption != null) return focusedCaption;
+        final long position = positionProvider == null ? 0 : positionProvider.get();
+        final StoryCaptions.Segment playing = findCaptionAt(position);
+        if (playing != null) return playing;
+        final long start = rangeProvider == null ? 0 : rangeProvider.getStart();
+        final long end = rangeProvider == null ? 0 : rangeProvider.getEnd();
+        StoryCaptions.Segment previous = null;
+        for (StoryCaptions.Segment segment : segments) {
+            if (segment.end <= start || end > 0 && segment.start >= end) continue;
+            if (segment.start >= position) return segment;
+            previous = segment;
+        }
+        return previous;
     }
 
     @Override
@@ -332,18 +342,22 @@ public class CaptionsView extends TextPaintView {
     }
 
     @Override
-    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
-        if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS && !editing) {
-            final StoryCaptions.Segment caption = getAccessibilityCaption();
-            if (super.performAccessibilityAction(action, arguments)) {
-                focusedCaption = caption;
-                return true;
-            }
-            return false;
-        }
-        if (action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS) {
+    public void sendAccessibilityEventUnchecked(AccessibilityEvent event) {
+        final int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED && !editing) {
+            focusedCaption = null;
+            focusedCaption = getAccessibilityCaption();
+        } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
             focusedCaption = null;
         }
+        super.sendAccessibilityEventUnchecked(event);
+        if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED && !editing) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
         if (action == AccessibilityNodeInfo.ACTION_CLICK && !editing && onAccessibilityEdit != null) {
             captionToEdit = getAccessibilityCaption();
             if (captionToEdit != null) {
