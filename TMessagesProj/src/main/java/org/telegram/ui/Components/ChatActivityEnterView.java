@@ -9185,7 +9185,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     private boolean canSwitchRecordingToDictation() {
         return !destroyed && recordingAudioVideo && !canceledByGesture && transformToSeekbar == 0
-            && (dictation == null || !dictation.isActive()) && !dictHoldMode && dictationTargetAvailable();
+            && (dictation == null || !dictation.isActive()) && dictationSlideAvailable();
     }
 
     private boolean dictationTargetAvailable() {

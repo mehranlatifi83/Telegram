@@ -43,6 +43,7 @@ public class CaptionsView extends TextPaintView {
     private PositionProvider positionProvider;
     private PendingProvider pendingProvider;
     private Utilities.Callback<Boolean> onEditing;
+    private Runnable onAccessibilityEdit;
     private Utilities.Callback<Long> onSeek;
 
     private final Runnable tick = new Runnable() {
@@ -57,6 +58,7 @@ public class CaptionsView extends TextPaintView {
     public CaptionsView(Context context, PointF position, int fontSize, Swatch swatch, int type) {
         super(context, position, fontSize, "", swatch, type);
         // a caption is cut to fit one line at the size the captions are made in (StoryCaptions); made larger, it wraps
+        getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         getEditText().setMaxLines(MAX_LINES);
         getEditText().setTallFrame(true);
         getEditText().addTextChangedListener(new TextWatcher() {
@@ -279,14 +281,44 @@ public class CaptionsView extends TextPaintView {
         return maxWidth - getEditText().getPaddingLeft() - getEditText().getPaddingRight();
     }
 
+    public void setOnAccessibilityEdit(Runnable action) {
+        onAccessibilityEdit = action;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!editing && current != null && onAccessibilityEdit != null) {
+            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,
+                org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.PaintEdit)));
+            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.AccDescrMoreOptions)));
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+        if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && !editing && onAccessibilityEdit != null && canEdit()) {
+            onAccessibilityEdit.run();
+            return true;
+        }
+        if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !editing) {
+            return super.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, arguments);
+        }
+        return super.performAccessibilityAction(action, arguments);
+    }
+
     @Override
     public void beginEditing() {
         if (!editing) {
             editing = true;
             getEditText().setSpokenWords(null); // no highlight under the cursor
+            getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            super.beginEditing();
             if (onEditing != null) onEditing.run(true);
         }
-        super.beginEditing();
     }
 
     @Override
@@ -294,6 +326,7 @@ public class CaptionsView extends TextPaintView {
         super.endEditing();
         if (editing) {
             editing = false;
+            getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             if (onEditing != null) onEditing.run(false);
             update();
         }
