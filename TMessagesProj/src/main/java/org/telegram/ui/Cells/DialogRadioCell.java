@@ -18,6 +18,8 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -85,6 +87,10 @@ public class DialogRadioCell extends FrameLayout {
         }
         addView(radioButton, LayoutHelper.createFrame(22, 22, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 20, 15, 20, 0));
 
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        valueTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        radioButton.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         updateLayout();
     }
 
@@ -131,7 +137,7 @@ public class DialogRadioCell extends FrameLayout {
     public void setText(CharSequence text, boolean checked, boolean divider) {
         valueTextView.setVisibility(View.GONE);
         textView.setText(text);
-        radioButton.setChecked(checked, false);
+        setChecked(checked, false);
         needDivider = divider;
         updateLayout();
         setWillNotDraw(!divider);
@@ -141,7 +147,7 @@ public class DialogRadioCell extends FrameLayout {
         valueTextView.setVisibility(View.VISIBLE);
         valueTextView.setText(value);
         textView.setText(text);
-        radioButton.setChecked(checked, false);
+        setChecked(checked, false);
         needDivider = divider;
         updateLayout();
         setWillNotDraw(!divider);
@@ -152,7 +158,22 @@ public class DialogRadioCell extends FrameLayout {
     }
 
     public void setChecked(boolean checked, boolean animated) {
+        final boolean changed = radioButton.isChecked() != checked;
         radioButton.setChecked(checked, animated);
+        if (changed && isAccessibilityFocused()) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName(android.widget.RadioButton.class.getName());
+        info.setCheckable(true);
+        info.setChecked(isChecked());
+        info.setText(valueTextView.getVisibility() == VISIBLE && !TextUtils.isEmpty(valueTextView.getText())
+                ? TextUtils.concat(textView.getText(), ", ", valueTextView.getText())
+                : textView.getText());
     }
 
     public void setEnabled(boolean value, boolean animated) {
