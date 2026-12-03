@@ -2291,7 +2291,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         headerMoreItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
         headerMoreItem.setShown(false, false);
         headerMotionItem = simpleActionBar.getMenu().addItem(HEADER_MOTION, headerMotionIcon = new MotionPhotoDrawable());
-        headerMotionItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+        headerMotionItem.setContentDescription(getString(R.string.AttachLivePhoto));
         headerMotionItem.setShown(false, false);
         headerSearchItem = simpleActionBar.getMenu().addItem(HEADER_SEARCH, R.drawable.outline_header_search);
         headerSearchItem.setContentDescription(getString(R.string.Search));
@@ -2320,7 +2320,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         motionItem = new ActionBarMenuItem(context, null, 0, getThemedColor(Theme.key_dialogTextBlack), false, resourcesProvider);
         motionItem.setLongClickEnabled(false);
         motionItem.setIcon(motionIcon = new MotionPhotoDrawable());
-        motionItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+        motionItem.setContentDescription(getString(R.string.AttachLivePhoto));
         motionItem.setVisibility(View.GONE);
         motionItem.setAlpha(0.0f);
         motionItem.setScaleX(0.6f);
@@ -7627,7 +7627,11 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
 
     private void updateMotionItem(boolean animated) {
         if (photoLayout == null || headerMotionIcon == null) return;
-        headerMotionIcon.setDisabled(!photoLayout.areLivePhotosEnabled(), animated);
+        final boolean enabled = photoLayout.areLivePhotosEnabled();
+        headerMotionIcon.setDisabled(!enabled, animated);
+        final CharSequence state = AndroidUtilities.replaceTags(getString(enabled ? R.string.LivePhotoOn : R.string.LivePhotoOff));
+        headerMotionItem.setContentDescription(state);
+        motionItem.setContentDescription(state);
         invalidateHeaderSpec();
     }
 
