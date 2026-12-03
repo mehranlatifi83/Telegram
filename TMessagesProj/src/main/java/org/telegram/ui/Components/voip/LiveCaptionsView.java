@@ -13,7 +13,6 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.RenderNode;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -24,7 +23,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -115,22 +113,29 @@ public class LiveCaptionsView extends LinearLayout {
             cell.setPeer(currentAccount, peerId);
             cells.add(cell);
             addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
-            while (cells.size() > MAX_BUBBLES) {
-                CaptionCell oldest = null;
-                for (CaptionCell c : cells) {
-                    if (!c.isCaptionFocused()) {
-                        oldest = c;
-                        break;
-                    }
-                }
-                if (oldest == null) break;
-                removeCell(oldest);
-            }
         }
         cell.setText(text);
         cell.ended = ended;
         cell.updated = SystemClock.uptimeMillis();
+        trimCaptions();
         scheduleCleanup();
+    }
+
+    private void trimCaptions() {
+        while (cells.size() > MAX_BUBBLES) {
+            CaptionCell oldest = null;
+            boolean holdingFocus = false;
+            for (CaptionCell cell : cells) {
+                if (cell.isCaptionFocused()) {
+                    holdingFocus = true;
+                } else if (oldest == null || cell.ended && !oldest.ended) {
+                    oldest = cell;
+                }
+            }
+            // Keep the normal number of live captions alongside the one being read.
+            if (oldest == null || holdingFocus && cells.size() <= MAX_BUBBLES + 1 && !oldest.ended) break;
+            removeCell(oldest);
+        }
     }
 
     public void clear() {
@@ -147,6 +152,7 @@ public class LiveCaptionsView extends LinearLayout {
         for (CaptionCell c : new ArrayList<>(cells)) {
             if (c.ended && now - c.updated > KEEP_ENDED && !c.isCaptionFocused()) removeCell(c);
         }
+        trimCaptions();
         scheduleCleanup();
     };
 
@@ -200,8 +206,8 @@ public class LiveCaptionsView extends LinearLayout {
         private final RectF bubble = new RectF();
         private final Path bubblePath = new Path();
         private int nameLength;
-        private String announcedText = "";
-        private boolean dispatchCaptionEvent, captionEventPending;
+        private String caption = "", announcedCaption = "";
+        private boolean captionEventPending;
 
         boolean isCaptionFocused() {
             return textView.isAccessibilityFocused() || textView.hasFocus();
@@ -210,29 +216,9 @@ public class LiveCaptionsView extends LinearLayout {
         private final Runnable announceCaption = () -> {
             captionEventPending = false;
             if (!textView.isAccessibilityFocused()) return;
-            final String next = textView.getText().toString();
-            if (next.equals(announcedText)) return;
-            int start = 0;
-            while (start < next.length() && start < announcedText.length()
-                && next.charAt(start) == announcedText.charAt(start)) start++;
-            if (start > 0 && start < next.length() && Character.isLowSurrogate(next.charAt(start))) start--;
-            final AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
-            event.setPackageName(getContext().getPackageName());
-            event.setClassName("android.widget.TextView");
-            event.setEnabled(textView.isEnabled());
-            event.setSource(textView);
-            event.setBeforeText(announcedText);
-            event.getText().add(next);
-            event.setFromIndex(start);
-            event.setRemovedCount(announcedText.length() - start);
-            event.setAddedCount(next.length() - start);
-            announcedText = next;
-            dispatchCaptionEvent = true;
-            try {
-                textView.sendAccessibilityEventUnchecked(event);
-            } finally {
-                dispatchCaptionEvent = false;
-            }
+            if (caption.isEmpty() || caption.equals(announcedCaption)) return;
+            announcedCaption = caption;
+            textView.announceForAccessibility(caption);
         };
         private int targetWidth, targetHeight;
         private boolean measured;
@@ -242,19 +228,15 @@ public class LiveCaptionsView extends LinearLayout {
             this.id = id;
             textView = new TextView(context) {
                 @Override
-                public boolean performAccessibilityAction(int action, Bundle arguments) {
-                    final boolean handled = super.performAccessibilityAction(action, arguments);
-                    if (handled && action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
-                        announcedText = getText().toString();
-                    }
-                    return handled;
-                }
-
-                @Override
                 public void sendAccessibilityEventUnchecked(AccessibilityEvent event) {
-                    // The animator edits partial words too. Coalesce them below, and only speak
-                    // changes to the caption the reader is on, never every speaker in the call.
-                    if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !dispatchCaptionEvent) return;
+                    final int type = event.getEventType();
+                    if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
+                    if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
+                        announcedCaption = caption;
+                    } else if (type == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
+                        CaptionCell.this.removeCallbacks(announceCaption);
+                        captionEventPending = false;
+                    }
                     super.sendAccessibilityEventUnchecked(event);
                 }
             };
@@ -294,8 +276,9 @@ public class LiveCaptionsView extends LinearLayout {
         }
 
         void setText(String text) {
-            animator.setRegionText(nameLength, text == null ? "" : text.trim());
-            if (textView.isAccessibilityFocused() && !captionEventPending) {
+            caption = text == null ? "" : text.trim();
+            animator.setRegionText(nameLength, caption);
+            if (!caption.equals(announcedCaption) && textView.isAccessibilityFocused() && !captionEventPending) {
                 captionEventPending = true;
                 postDelayed(announceCaption, 700);
             }
