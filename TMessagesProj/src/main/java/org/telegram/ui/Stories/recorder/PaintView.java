@@ -1422,17 +1422,21 @@ public class PaintView extends SizeNotifierFrameLayoutPhoto implements IPhotoPai
         view.disableAutoresize(true);
         view.setStickyX(EntityView.STICKY_CENTER);
         view.setDelegate(this);
+        view.setOnAccessibilityEdit(() -> view.post(() -> {
+            if (!view.isAttachedToWindow() || !view.canEdit()) return;
+            if (currentEntityView != view) selectEntity(view);
+            editSelectedTextEntity();
+            if (view.isEditing()) {
+                final View editText = view.getEditText();
+                editText.post(() -> editText.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null));
+            }
+        }));
         view.setMaxWidth(w - dp(7 + 7 + 18));
         view.setTypeface(PersistColorPalette.getInstance(currentAccount).getCurrentTypeface());
         view.setType(3); // plain: no frame, no outline
-        if (captions != null) {
-            captions.attach(view);
-        } else {
-            // captions saved with the video, where they can't be made anew: they still follow it
-            view.setPositionProvider(captionsHost::getVideoPosition);
-            view.setOnEditing(captionsHost::pauseVideo);
-            view.setOnSeek(captionsHost::seekVideo);
-        }
+        if (captions == null) captions = CaptionsController.create(currentAccount, null, captionsHost);
+        captions.attach(view);
         entitiesView.addView(view, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         setTextAlignment(view, PaintTextOptionsView.ALIGN_CENTER);
         checkEntitiesIsVideo();
