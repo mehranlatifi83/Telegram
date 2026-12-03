@@ -7,6 +7,7 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -67,6 +68,8 @@ public class CaptionSwitcher extends View {
         void set(String s) {
             if (TextUtils.equals(s, string)) return;
             string = s;
+            removeCallbacks(updateAccessibility);
+            post(updateAccessibility);
             text = s == null ? null : new Text(s, TEXT_DP, AndroidUtilities.bold()).ellipsize(Math.max(dp(40), getWidth() - dp(48 + 2 * (PAD_DP + ARROW_DP + GAP_DP))));
             invalidate();
         }
@@ -123,8 +126,90 @@ public class CaptionSwitcher extends View {
     private Utilities.Callback<Integer> onClick;
     private Utilities.Callback<Float> onSwitchProgress;
 
+    private final androidx.customview.widget.ExploreByTouchHelper accessibilityHelper;
+    private final Runnable updateAccessibility = this::refreshAccessibility;
+
+    private void refreshAccessibility() {
+        final int focused = accessibilityHelper.getAccessibilityFocusedVirtualViewId();
+        if (focused >= 0 && focused < pills.length && pills[focused].text == null) {
+            final android.view.accessibility.AccessibilityNodeProvider provider = getAccessibilityNodeProvider();
+            if (provider != null) {
+                provider.performAction(focused, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null);
+                final int other = 1 - focused;
+                if (pills[other].text != null) {
+                    provider.performAction(other, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+                }
+            }
+        }
+        accessibilityHelper.invalidateRoot();
+    }
+
+    private boolean getAccessibilityBounds(Pill pill, Rect out) {
+        out.setEmpty();
+        if (pill.text == null || getWidth() <= 0 || getHeight() <= 0) return false;
+        final float halfWidth = Math.min(getWidth() / 2f, pill.fullWidth(pill.text) / 2f);
+        final float halfHeight = Math.min(getHeight() / 2f, dp(HEIGHT_DP) / 2f);
+        final float x = Utilities.clamp(captionX, getWidth() - halfWidth, halfWidth);
+        final float y = Utilities.clamp(pill.centerY(), getHeight() - halfHeight, halfHeight);
+        out.set((int) (x - halfWidth), (int) (y - halfHeight), (int) Math.ceil(x + halfWidth), (int) Math.ceil(y + halfHeight));
+        return true;
+    }
+
     public CaptionSwitcher(Context context) {
         super(context);
+        accessibilityHelper = new androidx.customview.widget.ExploreByTouchHelper(this) {
+            @Override
+            protected int getVirtualViewAt(float x, float y) {
+                final Rect bounds = new Rect();
+                for (int i = 0; i < pills.length; i++) {
+                    if (getAccessibilityBounds(pills[i], bounds) && bounds.contains((int) x, (int) y)) return i;
+                }
+                return INVALID_ID;
+            }
+
+            @Override
+            protected void getVisibleVirtualViews(java.util.List<Integer> ids) {
+                final Rect bounds = new Rect();
+                for (int i = 0; i < pills.length; i++) {
+                    if (getAccessibilityBounds(pills[i], bounds)) ids.add(i);
+                }
+            }
+
+            @Override
+            protected void onPopulateNodeForVirtualView(int id, androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
+                if (id < 0 || id >= pills.length) {
+                    // The framework can query an undefined ID while prefetching virtual siblings.
+                    info.setContentDescription("");
+                    info.setBoundsInParent(new Rect());
+                    info.setFocusable(false);
+                    info.setEnabled(false);
+                    return;
+                }
+                final Pill pill = pills[id];
+                final Rect bounds = new Rect();
+                final boolean available = getAccessibilityBounds(pill, bounds);
+                info.setBoundsInParent(bounds);
+                info.setClassName(android.widget.Button.class.getName());
+                final String label = org.telegram.messenger.LocaleController.getString(id == 0 ? R.string.AccDescrPreviousCaption : R.string.AccDescrNextCaption);
+                info.setContentDescription(TextUtils.isEmpty(pill.string) ? label : label + ", " + pill.string);
+                info.setClickable(available);
+                if (available) info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK);
+            }
+
+            @Override
+            protected boolean onPerformActionForVirtualView(int id, int action, android.os.Bundle arguments) {
+                if (id < 0 || id >= pills.length || action != androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK
+                        || onClick == null || pills[id].text == null) return false;
+                onClick.run(pills[id].delta);
+                return true;
+            }
+        };
+        androidx.core.view.ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
+    }
+
+    @Override
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
     }
 
     /** A pill was pressed: −1 the caption before, +1 the one after. */
@@ -225,6 +310,8 @@ public class CaptionSwitcher extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        removeCallbacks(updateAccessibility);
+        post(updateAccessibility);
         if (w == oldw) return;
         for (Pill p : pills) { // their texts are cut to this view's width
             final String s = p.string;
