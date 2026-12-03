@@ -97,6 +97,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         /** [NEWS-RICH] A tap on monospace text copies it, unless the channel forbids copying. */
         void copyMono(MessageObject message, URLSpanMono span);
         boolean onOpenGallery(FeedItemCell cell, int index);
+        boolean onAccessibilityPostAction(FeedItemCell cell, int action);
     }
 
     private final int currentAccount;
@@ -568,6 +569,25 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
 
     public MessageObject getMessage() {
         return message;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (host == null || message == null) return;
+        final boolean expanded = progress > .5f;
+        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+            expanded ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND,
+            LocaleController.getString(expanded ? R.string.NewsCollapsePost : R.string.NewsExpandPost)));
+        if (isCut()) {
+            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                R.id.acc_action_news_show_more, LocaleController.getString(R.string.ShowMore)));
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+        return host != null && host.onAccessibilityPostAction(this, action) || super.performAccessibilityAction(action, arguments);
     }
 
     public void setHost(Host host) {

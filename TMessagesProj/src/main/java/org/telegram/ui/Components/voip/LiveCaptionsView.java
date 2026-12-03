@@ -115,22 +115,29 @@ public class LiveCaptionsView extends LinearLayout {
             cell.setPeer(currentAccount, peerId);
             cells.add(cell);
             addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
-            while (cells.size() > MAX_BUBBLES) {
-                CaptionCell oldest = null;
-                for (CaptionCell c : cells) {
-                    if (!c.isCaptionFocused()) {
-                        oldest = c;
-                        break;
-                    }
-                }
-                if (oldest == null) break;
-                removeCell(oldest);
-            }
         }
         cell.setText(text);
         cell.ended = ended;
         cell.updated = SystemClock.uptimeMillis();
+        trimCaptions();
         scheduleCleanup();
+    }
+
+    private void trimCaptions() {
+        while (cells.size() > MAX_BUBBLES) {
+            CaptionCell oldest = null;
+            boolean holdingFocus = false;
+            for (CaptionCell cell : cells) {
+                if (cell.isCaptionFocused()) {
+                    holdingFocus = true;
+                } else if (oldest == null || cell.ended && !oldest.ended) {
+                    oldest = cell;
+                }
+            }
+            // Keep the normal number of live captions alongside the one being read.
+            if (oldest == null || holdingFocus && cells.size() <= MAX_BUBBLES + 1 && !oldest.ended) break;
+            removeCell(oldest);
+        }
     }
 
     public void clear() {
@@ -147,6 +154,7 @@ public class LiveCaptionsView extends LinearLayout {
         for (CaptionCell c : new ArrayList<>(cells)) {
             if (c.ended && now - c.updated > KEEP_ENDED && !c.isCaptionFocused()) removeCell(c);
         }
+        trimCaptions();
         scheduleCleanup();
     };
 

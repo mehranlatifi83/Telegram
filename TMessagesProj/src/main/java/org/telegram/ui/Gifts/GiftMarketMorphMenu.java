@@ -457,16 +457,12 @@ public class GiftMarketMorphMenu extends FrameLayout {
         }
     }
 
-    private void restoreScreenAccessibility(boolean restoreFocus) {
-        final boolean wasHidden = !hiddenFromAccessibility.isEmpty();
+    private void restoreScreenAccessibility() {
         for (int i = 0; i < hiddenFromAccessibility.size(); i++) {
             hiddenFromAccessibility.get(i).setImportantForAccessibility(hiddenImportance.get(i));
         }
         hiddenFromAccessibility.clear();
         hiddenImportance.clear();
-        if (restoreFocus && wasHidden && anchor.isAttachedToWindow() && anchor.isShown()) {
-            anchor.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
-        }
     }
 
     private void focusMenuContent() {
@@ -507,7 +503,7 @@ public class GiftMarketMorphMenu extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
-        restoreScreenAccessibility(false);
+        restoreScreenAccessibility();
         super.onDetachedFromWindow();
     }
 
@@ -567,17 +563,21 @@ public class GiftMarketMorphMenu extends FrameLayout {
     public void close(Runnable after) {
         if (closing) return;
         closing = true;
+        final boolean restoreAnchorFocus = !hiddenFromAccessibility.isEmpty();
         if (after != null) {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            restoreScreenAccessibility(false);
+            restoreScreenAccessibility();
             after.run();
         } // e.g. the pill label updates as the menu folds back into it
         closeSpring(() -> { // exact reverse: rows fade first, then the shape settles into the anchor (no overshoot)
             if (anchorBg != null && !keepAnchorBg) anchorBg.setAlpha(255);
             anchor.setAlpha(1f);
-            restoreScreenAccessibility(after == null);
+            restoreScreenAccessibility();
             if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
             if (onClosed != null) onClosed.run();
+            if (restoreAnchorFocus && anchor.isAttachedToWindow() && anchor.isShown() && anchor.hasWindowFocus()) {
+                anchor.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+            }
         });
     }
 
