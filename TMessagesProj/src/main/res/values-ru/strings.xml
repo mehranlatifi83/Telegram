@@ -369,7 +369,7 @@
     <string name="AccDescrChatUnreadPollVotes">Есть новые голоса в опросе</string>
     <string name="AccDescrNotificationsUnmuted">Уведомления включены</string>
     <string name="AccDescrCameraFront">Фронтальная камера</string>
-    <string name="AccDescrCameraBack">Основная камера</string>
+    <string name="AccDescrCameraBack">Задняя камера</string>
     <string name="AccDescrDiceWin">победа</string>
     <string name="AccDescrSlotBar">бар</string>
     <string name="AccDescrSlotBerries">ягоды</string>
@@ -416,4 +416,6 @@
     <string name="AccDescrTopicIconFilter">Фильтр тем по эмодзи</string>
     <string name="AccDescrTopicIconFilterNamed">Фильтр тем по эмодзи %1$s</string>
     <string name="AccDescrLocationHeading">%1$s, азимут %2$d градусов</string>
+    <string name="AccDescrPreviousCaption">Предыдущий субтитр</string>
+    <string name="AccDescrNextCaption">Следующий субтитр</string>
 </resources>
