@@ -12,8 +12,11 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.ui.Components.Paint.Swatch;
@@ -36,6 +39,8 @@ public class CaptionsView extends TextPaintView {
 
     private final ArrayList<StoryCaptions.Segment> segments = new ArrayList<>();
     private StoryCaptions.Segment current;
+    private StoryCaptions.Segment focusedCaption;
+    private StoryCaptions.Segment captionToEdit;
     private boolean loading;
     private boolean editing;
     private boolean settingText;
@@ -58,6 +63,7 @@ public class CaptionsView extends TextPaintView {
     public CaptionsView(Context context, PointF position, int fontSize, Swatch swatch, int type) {
         super(context, position, fontSize, "", swatch, type);
         // a caption is cut to fit one line at the size the captions are made in (StoryCaptions); made larger, it wraps
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         getEditText().setMaxLines(MAX_LINES);
         getEditText().setTallFrame(true);
@@ -194,6 +200,8 @@ public class CaptionsView extends TextPaintView {
             segments.addAll(list);
         }
         if (current != null && !segments.contains(current) && !editing) current = null;
+        if (focusedCaption != null && !segments.contains(focusedCaption)) focusedCaption = null;
+        updateAccessibilityImportance();
         update();
     }
 
@@ -205,10 +213,12 @@ public class CaptionsView extends TextPaintView {
         s.words = words;
         s.edited = true;
         segments.add(s);
+        updateAccessibilityImportance();
     }
 
     /** There's a caption at the video's current moment: it can be edited. */
     public boolean canEdit() {
+        if (captionToEdit != null && segments.contains(captionToEdit)) return true;
         update();
         return current != null;
     }
@@ -283,29 +293,66 @@ public class CaptionsView extends TextPaintView {
 
     public void setOnAccessibilityEdit(Runnable action) {
         onAccessibilityEdit = action;
+        updateAccessibilityImportance();
+    }
+
+    private void updateAccessibilityImportance() {
+        setImportantForAccessibility(!editing && onAccessibilityEdit != null && !segments.isEmpty()
+            ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    private StoryCaptions.Segment getAccessibilityCaption() {
+        if (focusedCaption != null) return focusedCaption;
+        if (current != null) return current;
+        final long start = rangeProvider == null ? 0 : rangeProvider.getStart();
+        final long end = rangeProvider == null ? 0 : rangeProvider.getEnd();
+        for (StoryCaptions.Segment segment : segments) {
+            if (segment.end > start && (end <= 0 || segment.start < end)) return segment;
+        }
+        return null;
     }
 
     @Override
-    public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        if (!editing && current != null && onAccessibilityEdit != null) {
-            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,
-                org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.PaintEdit)));
-            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,
-                org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.AccDescrMoreOptions)));
+        final StoryCaptions.Segment segment = getAccessibilityCaption();
+        if (!editing && segment != null && onAccessibilityEdit != null) {
+            info.setContentDescription(TextUtils.isEmpty(segment.text)
+                ? LocaleController.getString(R.string.StoryWidgetCaptions)
+                : TextUtils.concat(LocaleController.getString(R.string.StoryWidgetCaptions), ", ", segment.text));
+            info.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 28) info.setScreenReaderFocusable(true);
+            info.setClickable(true);
+            info.setLongClickable(true);
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                AccessibilityNodeInfo.ACTION_CLICK, LocaleController.getString(R.string.PaintEdit)));
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrMoreOptions)));
         }
     }
 
     @Override
     public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
-        if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && !editing && onAccessibilityEdit != null && canEdit()) {
-            onAccessibilityEdit.run();
-            return true;
+        if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS && !editing) {
+            final StoryCaptions.Segment caption = getAccessibilityCaption();
+            if (super.performAccessibilityAction(action, arguments)) {
+                focusedCaption = caption;
+                return true;
+            }
+            return false;
         }
-        if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !editing) {
-            return super.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, arguments);
+        if (action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS) {
+            focusedCaption = null;
+        }
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && !editing && onAccessibilityEdit != null) {
+            captionToEdit = getAccessibilityCaption();
+            if (captionToEdit != null) {
+                onAccessibilityEdit.run();
+                return true;
+            }
+        }
+        if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK && !editing) {
+            return super.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, arguments);
         }
         return super.performAccessibilityAction(action, arguments);
     }
@@ -313,11 +360,24 @@ public class CaptionsView extends TextPaintView {
     @Override
     public void beginEditing() {
         if (!editing) {
+            final StoryCaptions.Segment target = captionToEdit;
+            captionToEdit = null;
+            focusedCaption = null;
             editing = true;
+            if (target != null && segments.contains(target) && current != target) {
+                current = target;
+                settingText = true;
+                setText(target.text == null ? "" : target.text);
+                settingText = false;
+            }
             getEditText().setSpokenWords(null); // no highlight under the cursor
             getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            updateAccessibilityImportance();
             super.beginEditing();
             if (onEditing != null) onEditing.run(true);
+            if (target != null && current == target && onSeek != null) {
+                onSeek.run(rangeProvider == null ? target.start : Math.max(target.start, rangeProvider.getStart()));
+            }
         }
     }
 
@@ -327,6 +387,7 @@ public class CaptionsView extends TextPaintView {
         if (editing) {
             editing = false;
             getEditText().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            updateAccessibilityImportance();
             if (onEditing != null) onEditing.run(false);
             update();
         }
@@ -341,6 +402,8 @@ public class CaptionsView extends TextPaintView {
 
     @Override
     protected void onDetachedFromWindow() {
+        focusedCaption = null;
+        captionToEdit = null;
         removeCallbacks(tick);
         super.onDetachedFromWindow();
     }
