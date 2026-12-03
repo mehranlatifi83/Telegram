@@ -307,6 +307,7 @@ public class VideoPlayerCaptions {
             textView.animate().cancel();
             textView.setAlpha(0f);
             shown = false;
+            textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
     }
 
@@ -347,11 +348,26 @@ public class VideoPlayerCaptions {
         // a story's captions' own text view: its frame behind the lines, the word being said highlighted
         textView = new EditTextOutline(host.getContainer().getContext()) {
             @Override
+            public void sendAccessibilityEventUnchecked(android.view.accessibility.AccessibilityEvent event) {
+                if (event.getEventType() != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                    super.sendAccessibilityEventUnchecked(event);
+                }
+            }
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName(android.widget.TextView.class.getName());
+                info.setEditable(false);
+            }
+
+            @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
                 return false; // only shown
             }
         };
-        textView.setEnabled(false);
+        textView.setKeyListener(null);
+        textView.setCursorVisible(false);
         textView.setFocusable(false);
         textView.setClickable(false);
         textView.setBackgroundColor(Color.TRANSPARENT);
@@ -371,6 +387,7 @@ public class VideoPlayerCaptions {
         textView.setTallFrame(true);
         textView.setAlpha(0f);
         textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        textView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         host.getContainer().addView(textView, host.getCaptionsViewIndex(), LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 16, 0, 16, 0));
     }
 
@@ -394,14 +411,24 @@ public class VideoPlayerCaptions {
             if (now != current || !TextUtils.equals(now.text, textView.getText())) {
                 current = now;
                 textView.setText(now.text);
+                if (textView.isAccessibilityFocused()) {
+                    textView.announceForAccessibility(now.text);
+                }
             }
             textView.setSpokenWords(now.words);
             textView.setSpokenTime(ms);
         }
+        // During a gap, retain the focused node and its last line so the next caption can be read in place.
+        final boolean keepFocused = !show && textView.isAccessibilityFocused();
+        final int importance = show || keepFocused ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO;
+        if (textView.getImportantForAccessibility() != importance) {
+            textView.setImportantForAccessibility(importance);
+            if (!show && !keepFocused) textView.setAlpha(0f);
+        }
         if (show != shown) {
             shown = show;
             textView.animate().cancel();
-            textView.animate().alpha(show ? 1f : 0f).setDuration(show ? 120 : 180).start();
+            textView.animate().alpha(show ? 1f : keepFocused ? .01f : 0f).setDuration(show ? 120 : 180).start();
         }
         // by its bottom (laid out at the container's): a caption of another number of lines is in place at once, not a
         // frame later when its new height is known
