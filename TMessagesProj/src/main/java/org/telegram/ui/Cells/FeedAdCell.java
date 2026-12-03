@@ -49,6 +49,18 @@ import java.util.ArrayList;
  * picture, or laid on it over a frosted strip of it) and, for some ads, a set of choices.
  */
 public class FeedAdCell extends View implements ItemOptions.ScrimView {
+    private int aboutAccessibilityAction = View.NO_ID;
+
+    public void setAboutAccessibilityAction(int action) {
+        aboutAccessibilityAction = action;
+    }
+
+    public void clearAboutAccessibilityAction() {
+        if (aboutAccessibilityAction != View.NO_ID) {
+            androidx.core.view.ViewCompat.removeAccessibilityAction(this, aboutAccessibilityAction);
+            aboutAccessibilityAction = View.NO_ID;
+        }
+    }
 
     public interface Host {
         /** 0 compact, 1 expanded, in between while the feed morphs. */

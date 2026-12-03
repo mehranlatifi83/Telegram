@@ -2606,7 +2606,30 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (child instanceof FeedItemCell) {
                 ((FeedItemCell) child).checkFontSize();
                 ((FeedItemCell) child).syncProgress();
-            } else if (child instanceof FeedAdCell) ((FeedAdCell) child).syncProgress();
+            } else if (child instanceof FeedAdCell) {
+                FeedAdCell adCell = (FeedAdCell) child;
+                adCell.syncProgress();
+                adCell.clearAboutAccessibilityAction();
+                ViewCompat.replaceAccessibilityAction(adCell,
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                    getString(R.string.Open), (view, args) -> {
+                        if (adCell.getAd() == null) return false;
+                        onAdClick(adCell, FeedAdCell.PART_ROW);
+                        return true;
+                    });
+                ViewCompat.replaceAccessibilityAction(adCell,
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                    getString(R.string.AccDescrMoreOptions), (view, args) -> {
+                        if (adCell.getAd() == null) return false;
+                        showAdMenu(adCell);
+                        return true;
+                    });
+                adCell.setAboutAccessibilityAction(ViewCompat.addAccessibilityAction(adCell, getString(R.string.AboutRevenueSharingAds), (view, args) -> {
+                    if (adCell.getAd() == null || getContext() == null) return false;
+                    RevenueSharingAdsInfoBottomSheet.showAlert(getContext(), NewsActivity.this, false, resourceProvider);
+                    return true;
+                }));
+            }
         }
 
         @Override public float getAdProgress() {
