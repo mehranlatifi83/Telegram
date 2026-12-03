@@ -29,6 +29,10 @@ on:
         description: Publish it as a draft first, to be checked and released by hand
         type: boolean
         default: true
+      version_code:
+        description: Optional fork version code for this build
+        type: string
+        required: false
       notes:
         description: What the update dialog shows (the body of the release)
         type: string
@@ -105,6 +109,7 @@ jobs:
       - name: Local build files
         env:
           LOCAL_BUILD_FILES: ${{ secrets.LOCAL_BUILD_FILES }}
+          REQUESTED_VERSION_CODE: ${{ inputs.version_code }}
         run: |
           if [ -z "$LOCAL_BUILD_FILES" ]; then
             echo "The LOCAL_BUILD_FILES secret is missing" >&2
@@ -123,6 +128,10 @@ jobs:
           open(path, "w", encoding="utf-8", newline="\n").write(s)
           EOF
           rm app-name-strings.txt
+          if [[ -n "$REQUESTED_VERSION_CODE" ]]; then
+            [[ "$REQUESTED_VERSION_CODE" =~ ^[0-9]{6,8}$ ]] || exit 1
+            sed -i "s/^APP_VERSION_CODE=.*/APP_VERSION_CODE=$REQUESTED_VERSION_CODE/" gradle.properties
+          fi
           chmod +x gradlew
           name=$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)
           code=$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)
