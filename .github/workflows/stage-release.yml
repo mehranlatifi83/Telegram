@@ -1,0 +1,48 @@
+name: Attach a built apk to a draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Build run containing the signed apk
+        type: string
+        required: true
+      artifact:
+        description: Exact artifact name
+        type: string
+        required: true
+      tag:
+        description: Existing draft release tag
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      ARTIFACT: ${{ inputs.artifact }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the build and draft
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.conclusion == "success" and .path == ".github/workflows/build.yml"' run.json
+          gh run view "$RUN_ID" -R "$GITHUB_REPOSITORY" --json jobs > jobs.json
+          jq -e '[.jobs[].steps[] | select(.name == "Signature" and .conclusion == "success")] | length > 0' jobs.json
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -Fx true
+      - name: Attach the unchanged apk
+        shell: bash
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "$ARTIFACT" -D apk
+          test -f "apk/$ARTIFACT.apk"
+          test "$(find apk -name '*.apk' | wc -l)" -eq 1
+          sha256sum "apk/$ARTIFACT.apk"
+          gh release upload "$TAG" "apk/$ARTIFACT.apk" -R "$GITHUB_REPOSITORY"

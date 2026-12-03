@@ -1,0 +1,99 @@
+name: Source checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to check
+        type: string
+        default: accessibility
+      build:
+        description: App variant to compile
+        type: choice
+        options:
+          - HA_public
+          - standalone
+          - both
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-checks-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      NDK_VERSION: 27.2.12479018
+      CMAKE_VERSION: 3.22.1
+    steps:
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          df -h /
+
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK, NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" "build-tools;35.0.0" "build-tools;36.0.0" "platforms;android-36" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Local build files
+        env:
+          LOCAL_BUILD_FILES: ${{ secrets.LOCAL_BUILD_FILES }}
+        run: |
+          if [ -z "$LOCAL_BUILD_FILES" ]; then
+            echo "The LOCAL_BUILD_FILES secret is missing" >&2
+            exit 1
+          fi
+          printf '%s' "$LOCAL_BUILD_FILES" | base64 -d | tar xz
+          python3 - <<'EOF'
+          import re
+          path = "TMessagesProj/src/main/res/values/strings.xml"
+          names = open("app-name-strings.txt", encoding="utf-8").read().splitlines()
+          s = open(path, encoding="utf-8").read()
+          for line in names:
+              key = re.search(r'name="([^"]+)"', line).group(1)
+              s, n = re.subn(r'[ \t]*<string name="%s">.*?</string>' % key, line.replace("\\", "\\\\"), s, count=1)
+              assert n == 1, key
+          open(path, "w", encoding="utf-8", newline="\n").write(s)
+          EOF
+          rm app-name-strings.txt
+          chmod +x gradlew
+          name=$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)
+          code=$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)
+          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile selected app variants
+        run: |
+          case "${{ inputs.build }}" in
+            HA_public) ./gradlew :TMessagesProj_AppHockeyApp:compileAfatHA_publicJavaWithJavac --stacktrace ;;
+            standalone) ./gradlew :TMessagesProj_AppStandalone:compileAfatStandaloneJavaWithJavac --stacktrace ;;
+            *) ./gradlew :TMessagesProj_AppHockeyApp:compileAfatHA_publicJavaWithJavac :TMessagesProj_AppStandalone:compileAfatStandaloneJavaWithJavac --stacktrace ;;
+          esac
+
+      - name: Leave nothing of the key behind
+        if: always()
+        run: rm -f TMessagesProj/config/release.keystore gradle.properties
