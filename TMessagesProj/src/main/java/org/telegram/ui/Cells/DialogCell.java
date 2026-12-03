@@ -5667,6 +5667,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 sb.append(". ");
             }
         }
+        if (drawScam == DRAW_SCAM_SPAM) {
+            sb.append(getString(R.string.SpamBadge)).append(". ");
+        }
         if (drawVerified) {
             sb.append(getString(R.string.AccDescrVerified));
             sb.append(". ");
