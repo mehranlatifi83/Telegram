@@ -12,7 +12,9 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -26,6 +28,8 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
+
+import java.util.ArrayList;
 
 public class GiftMarketMorphMenu extends FrameLayout {
 
@@ -92,6 +96,7 @@ public class GiftMarketMorphMenu extends FrameLayout {
         scroll.addView(pages, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setOnClickListener(v -> close(null)); // tap outside
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
     /** The anchor's own fill at t = 0 (the chip's 6% grey by default; the white island, the cover glass…). */
@@ -316,6 +321,8 @@ public class GiftMarketMorphMenu extends FrameLayout {
     private void slideTo(LinearLayout next, boolean forward) {
         if (pageAnimator != null) pageAnimator.end();
         final LinearLayout prev = column;
+        prev.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        next.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         // each page keeps its own scroll: the one coming in shows from its own place (a new page from its top, the first
         // page where it was left) while the scroll view still stands at the one going out; set for real at the end
         final int fromY = scroll.getScrollY(), toY = forward ? 0 : firstPageScroll;
@@ -353,6 +360,7 @@ public class GiftMarketMorphMenu extends FrameLayout {
             public void onAnimationEnd(android.animation.Animator a) {
                 pageAnimator = null;
                 pages.removeView(prev);
+                post(GiftMarketMorphMenu.this::focusMenuContent);
                 prev.setTranslationX(0);
                 prev.setAlpha(1f);
                 next.setTranslationX(0);
@@ -430,7 +438,78 @@ public class GiftMarketMorphMenu extends FrameLayout {
         scroll.layout((int) to.left, (int) to.top, (int) to.right, (int) to.bottom);
     }
 
+    private final ArrayList<View> hiddenFromAccessibility = new ArrayList<>();
+    private final ArrayList<Integer> hiddenImportance = new ArrayList<>();
+
+    private void hideScreenFromAccessibility() {
+        if (!AndroidUtilities.isAccessibilityScreenReaderEnabled() || !hiddenFromAccessibility.isEmpty()) return;
+        View child = this;
+        while (child.getParent() instanceof ViewGroup) {
+            final ViewGroup parent = (ViewGroup) child.getParent();
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                final View sibling = parent.getChildAt(i);
+                if (sibling == child) continue;
+                hiddenFromAccessibility.add(sibling);
+                hiddenImportance.add(sibling.getImportantForAccessibility());
+                sibling.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+            child = parent;
+        }
+    }
+
+    private void restoreScreenAccessibility() {
+        for (int i = 0; i < hiddenFromAccessibility.size(); i++) {
+            hiddenFromAccessibility.get(i).setImportantForAccessibility(hiddenImportance.get(i));
+        }
+        hiddenFromAccessibility.clear();
+        hiddenImportance.clear();
+    }
+
+    private void focusMenuContent() {
+        if (!isAttachedToWindow() || closing) return;
+        final View first = firstFocusable(column);
+        if (first == null) return;
+        if (!first.requestFocus()) {
+            setFocusableInTouchMode(true);
+            requestFocus();
+        }
+        if (AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+            first.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
+    }
+
+    private View firstFocusable(View view) {
+        if (view.getVisibility() != VISIBLE || !view.isEnabled()) return null;
+        if (view.isClickable() || view.isFocusable()) return view;
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                final View found = firstFocusable(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        final int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_MENU) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !closePage()) close(null);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        restoreScreenAccessibility();
+        super.onDetachedFromWindow();
+    }
+
     public void open() {
+        hideScreenFromAccessibility();
+        postDelayed(this::focusMenuContent, 350);
         // the morphing shape IS the anchor from frame 0: the anchor's own background and view are hidden at once, its
         // label / icon are drawn inside the shape (same place) and cross-fade out as the rows come in
         anchorBg = anchor.getBackground();
@@ -484,12 +563,21 @@ public class GiftMarketMorphMenu extends FrameLayout {
     public void close(Runnable after) {
         if (closing) return;
         closing = true;
-        if (after != null) after.run(); // e.g. the pill label updates as the menu folds back into it
+        final boolean restoreAnchorFocus = !hiddenFromAccessibility.isEmpty();
+        if (after != null) {
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            restoreScreenAccessibility();
+            after.run();
+        } // e.g. the pill label updates as the menu folds back into it
         closeSpring(() -> { // exact reverse: rows fade first, then the shape settles into the anchor (no overshoot)
             if (anchorBg != null && !keepAnchorBg) anchorBg.setAlpha(255);
             anchor.setAlpha(1f);
+            restoreScreenAccessibility();
             if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
             if (onClosed != null) onClosed.run();
+            if (restoreAnchorFocus && anchor.isAttachedToWindow() && anchor.isShown() && anchor.hasWindowFocus()) {
+                anchor.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+            }
         });
     }
 
