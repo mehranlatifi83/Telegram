@@ -10,6 +10,8 @@ import android.text.TextPaint;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import androidx.core.view.ViewCompat;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -64,15 +66,15 @@ public class CaptionsController {
     private CaptionsDownloadToast downloadToast;
     private Runnable onAvailable;
 
-    /** Null when the speech features aren't there for {@code account}, or there's no video file. */
+    /** Existing captions can still be edited when speech recognition is unavailable. */
     public static CaptionsController create(int account, File video, Host host) {
-        if (video == null || !video.exists() || !DictationAsr.isLocalTranscriptionAvailable(account)) return null;
-        return new CaptionsController(video, host);
+        final boolean canRecognize = video != null && video.exists() && DictationAsr.isLocalTranscriptionAvailable(account);
+        return new CaptionsController(canRecognize ? video : null, host);
     }
 
     private CaptionsController(File video, Host host) {
         this.host = host;
-        captions = new StoryCaptions(video, host.getTrimStart(), host.getTrimEnd(), () -> {
+        captions = video == null ? null : new StoryCaptions(video, host.getTrimStart(), host.getTrimEnd(), () -> {
             if (onAvailable != null) onAvailable.run();
         });
     }
@@ -84,7 +86,7 @@ public class CaptionsController {
 
     /** The Captions widget is offered: captions can be made and there's no captions entity yet. */
     public boolean canAdd() {
-        return captions.isAvailable() && host.findCaptionsView() == null;
+        return captions != null && captions.isAvailable() && host.findCaptionsView() == null;
     }
 
     /** A captions view was made (new, or of saved entities): it follows the video, and edits pause and seek it. */
@@ -170,14 +172,15 @@ public class CaptionsController {
 
     /** The editor is closed for good. */
     public void destroy() {
-        captions.destroy();
-        hideBulletin();
+        onDetached();
+        if (captions != null) captions.destroy();
     }
 
     // ---------------------------------------------------------------- the captions next to the edited one
 
     private CaptionSwitcher switcher;
     private CaptionsView navigationView;
+    private int previousCaptionAction = View.NO_ID, nextCaptionAction = View.NO_ID;
     private final float[] point = new float[2];
     private final float[] textOrigin = new float[3];
     private float switchFromWidth;
@@ -201,6 +204,12 @@ public class CaptionsController {
         if (switcher != null) {
             switcher.finishSwitch();
             switcher.removeCallbacks(navigationTick);
+        }
+        if (navigationView != null) {
+            final View field = navigationView.getEditText();
+            if (previousCaptionAction != View.NO_ID) ViewCompat.removeAccessibilityAction(field, previousCaptionAction);
+            if (nextCaptionAction != View.NO_ID) ViewCompat.removeAccessibilityAction(field, nextCaptionAction);
+            previousCaptionAction = nextCaptionAction = View.NO_ID;
         }
         navigationView = view;
         if (view == null) {
@@ -229,7 +238,8 @@ public class CaptionsController {
             host.getEditorView().addView(switcher, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         switcher.setVisibility(View.VISIBLE);
-        navigationTick.run();
+        switcher.removeCallbacks(navigationTick);
+        switcher.postOnAnimation(navigationTick);
     }
 
     /** {@code point} in {@code view} → in its window, through every transformation on the way up. */
@@ -267,6 +277,20 @@ public class CaptionsController {
         out[2] = editText.getWidth() - editText.getCompoundPaddingLeft() - editText.getCompoundPaddingRight();
     }
 
+    private int updateCaptionAction(CaptionsView view, int action, int delta, int label) {
+        final View field = view.getEditText();
+        if (view.neighbourText(delta) == null) {
+            if (action != View.NO_ID) ViewCompat.removeAccessibilityAction(field, action);
+            return View.NO_ID;
+        }
+        if (action != View.NO_ID) return action;
+        return ViewCompat.addAccessibilityAction(field, getString(label), (v, args) -> {
+            if (navigationView != view || view.neighbourText(delta) == null) return false;
+            switchCaption(delta);
+            return true;
+        });
+    }
+
     /** Tells the switcher where the caption is on screen now, and which captions are next to it. */
     private void updateNavigation() {
         final CaptionsView view = navigationView;
@@ -293,6 +317,8 @@ public class CaptionsController {
             switcher.setTexts(null, null);
         } else {
             switcher.setTexts(view.neighbourText(-1), view.neighbourText(+1));
+            previousCaptionAction = updateCaptionAction(view, previousCaptionAction, -1, R.string.AccDescrPreviousCaption);
+            nextCaptionAction = updateCaptionAction(view, nextCaptionAction, +1, R.string.AccDescrNextCaption);
         }
     }
 
@@ -306,6 +332,10 @@ public class CaptionsController {
         final float[] wasOrigin = new float[3];
         textOrigin(view, wasOrigin);
         if (!view.editNeighbour(delta)) return;
+        if (AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+            updateNavigation();
+            return;
+        }
         // (not updateNavigation() first: the pills must still show the old neighbours when the switch starts — their
         // texts are what flies and fades)
         switcher.startSwitch(delta, was, wasOrigin[0], wasOrigin[1], wasOrigin[2], view.neighbourText(-1), view.neighbourText(+1));
