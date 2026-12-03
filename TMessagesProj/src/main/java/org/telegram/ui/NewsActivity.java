@@ -3429,6 +3429,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             links.onLongClick(body, message, album, span);
         }
 
+        @Override public boolean onAccessibilityPostAction(FeedItemCell cell, int action) {
+            MessageObject message = cell.getMessage();
+            if (message == null || isRowMorphing(page, message)) return false;
+            if (action == R.id.acc_action_news_show_more && cell.isCut()) {
+                revealMore(page, message);
+                return true;
+            }
+            final int expectedAction = cell.getProgress() > .5f
+                ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE
+                : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND;
+            if (action != expectedAction) return false;
+            toggleRow(page, cell);
+            return true;
+        }
+
         @Override public boolean onOpenGallery(FeedItemCell cell, int index) {
             MessageObject message = cell.getMessage();
             if (message == null || isRowMorphing(page, message) || index < 0 || index >= cell.getMedia().size()) return false;
@@ -3481,39 +3496,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
         @Override public void onChildAttachedToWindow(View child) {
             super.onChildAttachedToWindow(child);
-            if (child instanceof FeedItemCell) {
-                FeedItemCell row = (FeedItemCell) child;
-                row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-                    @Override
-                    public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                        super.onInitializeAccessibilityNodeInfo(host, info);
-                        if (row.getMessage() == null) return;
-                        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                            android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND,
-                            getString(row.getProgress() > .5f ? R.string.NewsCollapsePost : R.string.NewsExpandPost)));
-                        if (row.isCut()) {
-                            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                                android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, getString(R.string.ShowMore)));
-                        }
-                    }
-
-                    @Override
-                    public boolean performAccessibilityAction(View host, int action, android.os.Bundle arguments) {
-                        MessageObject message = row.getMessage();
-                        if (message != null && !isRowMorphing(page, message)) {
-                            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND) {
-                                toggleRow(page, row);
-                                return true;
-                            }
-                            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && row.isCut()) {
-                                revealMore(page, message);
-                                return true;
-                            }
-                        }
-                        return super.performAccessibilityAction(host, action, arguments);
-                    }
-                });
-            }
             // A cached row comes back without a rebind; it may have missed a morph or font size change meanwhile.
             if (child instanceof FeedItemCell) {
                 ((FeedItemCell) child).checkFontSize();
