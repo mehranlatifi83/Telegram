@@ -14,14 +14,27 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.customview.widget.ExploreByTouchHelper;
+
+import java.util.List;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.CubicBezierInterpolator;
@@ -32,11 +45,13 @@ public class DictationControlsView extends View {
         void onCancel();
         void onStop();
         void onRightButton();
+        boolean canSend();
     }
 
     public static final int RIGHT_STOP = 0, RIGHT_DOTS = 1, RIGHT_SEND = 2, RIGHT_BUSY = 3;
 
     private final Delegate delegate;
+    private AccessibilityHelper accessibilityHelper;
     private View cancelAnchor, rightAnchor;
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bluePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -363,6 +378,7 @@ public class DictationControlsView extends View {
 
     public void hideInstantly() {
         shown = false;
+        updateAccessibility();
         cancelShown = false;
         shownT.force(0);
         cancelT.force(0);
@@ -384,6 +400,7 @@ public class DictationControlsView extends View {
     public void setStopIsland(boolean shown) {
         if (stopIsland == shown) return;
         stopIsland = shown;
+        updateAccessibility();
         if (shown) {
             stopIslandT.force(0);
             stopIslandOutT.force(0);
@@ -444,6 +461,8 @@ public class DictationControlsView extends View {
     public DictationControlsView(Context context, Delegate delegate) {
         super(context);
         this.delegate = delegate;
+        accessibilityHelper = new AccessibilityHelper(this);
+        ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
         iconPaint.setStyle(Paint.Style.STROKE);
         iconPaint.setStrokeCap(Paint.Cap.ROUND);
         iconPaint.setStrokeWidth(dpf2(2f));
@@ -507,6 +526,7 @@ public class DictationControlsView extends View {
     public void setShown(boolean shown) {
         if (this.shown == shown && cancelShown == shown) return;
         this.shown = shown;
+        updateAccessibility();
         cancelShown = shown;
         if (shown) {
             setVisibility(VISIBLE);
@@ -528,6 +548,7 @@ public class DictationControlsView extends View {
     /** ✕ goes away on its own (stop pressed), the round button stays for the hand-off. */
     public void setCancelShown(boolean s) {
         cancelShown = s;
+        updateAccessibility();
         if (!s) morph = false;
         invalidate();
     }
@@ -547,6 +568,7 @@ public class DictationControlsView extends View {
     public void setRightMode(int mode) {
         if (rightMode == mode) return;
         rightMode = mode;
+        updateAccessibility();
         invalidate();
     }
 
@@ -995,6 +1017,106 @@ public class DictationControlsView extends View {
             tmp.set(cx - hs, cy - hs, cx + hs, cy + hs);
             canvas.drawRoundRect(tmp, dpf2(2.4f), dpf2(2.4f), stopIcon);
             stopIcon.setAlpha(sa);
+        }
+    }
+
+    public void updateAccessibility() {
+        accessibilityHelper.invalidateRoot();
+        removeCallbacks(accessibilityChanged);
+        postDelayed(accessibilityChanged, 400);
+    }
+
+    private final Runnable accessibilityChanged = () -> accessibilityHelper.invalidateRoot();
+
+    public void focusStopButton() {
+        if (!AndroidUtilities.isAccessibilityScreenReaderEnabled()) return;
+        postDelayed(() -> {
+            if (isAccessibilityButtonVisible(1)) {
+                accessibilityHelper.getAccessibilityNodeProvider(this).performAction(1,
+                    AccessibilityNodeInfoCompat.ACTION_ACCESSIBILITY_FOCUS, null);
+            }
+        }, 400);
+    }
+
+    private boolean isAccessibilityButtonVisible(int id) {
+        if (!shown || getVisibility() != VISIBLE || shownT.get() < 0.6f) return false;
+        if (id == 0) return cancelShown && !cancelRect.isEmpty();
+        if (id == 1) return stopIsland && stopIslandT.get() > 0.7f && !stopRect.isEmpty();
+        if (id == 3) return (rightMode == RIGHT_DOTS || rightMode == RIGHT_BUSY) && !rightRect.isEmpty();
+        return id == 2 && delegate.canSend() && !rightRect.isEmpty();
+    }
+
+    @Override
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return accessibilityHelper.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, @Nullable Rect previousRect) {
+        super.onFocusChanged(gainFocus, direction, previousRect);
+        if (accessibilityHelper != null) accessibilityHelper.onFocusChanged(gainFocus, direction, previousRect);
+    }
+
+    private class AccessibilityHelper extends ExploreByTouchHelper {
+        private final Rect bounds = new Rect();
+
+        AccessibilityHelper(View host) {
+            super(host);
+        }
+
+        @Override
+        protected void onPopulateNodeForHost(@NonNull AccessibilityNodeInfoCompat info) {
+            super.onPopulateNodeForHost(info);
+            info.setClassName("android.view.ViewGroup");
+            info.setFocusable(false);
+            info.setClickable(false);
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            int id = hit(x, y);
+            if (id == 2 && isAccessibilityButtonVisible(3)) id = 3;
+            return isAccessibilityButtonVisible(id) ? id : INVALID_ID;
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(List<Integer> ids) {
+            for (int id = 0; id < 4; id++) {
+                if (isAccessibilityButtonVisible(id)) ids.add(id);
+            }
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            final RectF rect = id == 0 ? cancelRect : id == 1 ? stopRect : rightRect;
+            rect.roundOut(bounds);
+            info.setBoundsInParent(bounds);
+            if (id == 3) {
+                info.setClassName("android.widget.ProgressBar");
+                info.setText(LocaleController.getString(R.string.AccDescrDictationProcessing));
+                info.setEnabled(false);
+                return;
+            }
+            info.setClassName("android.widget.Button");
+            info.setText(LocaleController.getString(id == 0 ? R.string.AccActionCancelDictation
+                : id == 1 ? R.string.AccActionStopDictation : R.string.AccActionSendDictatedText));
+            info.setEnabled(isAccessibilityButtonVisible(id));
+            info.setClickable(true);
+            info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+            if (id == 3 || action != AccessibilityNodeInfoCompat.ACTION_CLICK || !isAccessibilityButtonVisible(id)) return false;
+            if (id == 0) delegate.onCancel();
+            else if (id == 1) delegate.onStop();
+            else delegate.onRightButton();
+            return true;
         }
     }
 

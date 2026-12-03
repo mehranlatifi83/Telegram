@@ -33,10 +33,12 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.text.SpannableString;
@@ -46,6 +48,7 @@ import android.text.TextPaint;
 import android.text.style.CharacterStyle;
 import android.text.style.UpdateAppearance;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.VelocityTracker;
@@ -54,14 +57,20 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.customview.widget.ExploreByTouchHelper;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 
 import java.util.ArrayList;
+import java.util.List;
 
 @SuppressLint("ViewConstructor")
 public class VoiceLiveOverlay extends View {
@@ -272,6 +281,8 @@ public class VoiceLiveOverlay extends View {
         super(context);
         this.rp = rp;
         this.delegate = delegate;
+        accessibilityHelper = new AccessibilityHelper(this);
+        ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         textPaint.setTextSize(dp(21)); // user 11-13: 24 → 22 → 21
         placeholderPaint.setTextSize(dp(21));
@@ -621,6 +632,7 @@ public class VoiceLiveOverlay extends View {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
+        if (!showing) updateAccessibilityNodes();
         final long now = SystemClock.uptimeMillis();
         final float dt = lastFrame == 0 ? 16 : Math.max(1, Math.min(48, now - lastFrame));
         lastFrame = now;
@@ -885,6 +897,7 @@ public class VoiceLiveOverlay extends View {
 
         snap = false;
         invalidate(); // the bars breathe and the backdrop follows the chat: every frame while shown
+        updateAccessibilityNodes();
     }
 
     // ---------------------------------------------------------------- [VOICE-LIVE-FLY]
@@ -1738,4 +1751,152 @@ public class VoiceLiveOverlay extends View {
         }
         return true;
     }
+    private static final int ACCESSIBILITY_TEXT = 6;
+    private AccessibilityHelper accessibilityHelper;
+    private int accessibilityMask = -1;
+    private String accessibilityText = "";
+
+    private boolean isAccessibilityNodeVisible(int id) {
+        if (!showing || editHidden || langHidden || getVisibility() != VISIBLE) return false;
+        if (id == 6) return vText > 0.6f && !textRect.isEmpty();
+        if (id == 4 || id == 5) return vText > 0.7f && !langHidden && !langRect.isEmpty();
+        if (shownText.trim().isEmpty() || vIsland < 0.7f || pillsT < 0.7f || editHidden) return false;
+        if (id == 3) return revertK > 0.7f && !revertRect.isEmpty();
+        return id >= 0 && id < 3 && !island.isEmpty();
+    }
+
+    private void updateAccessibilityNodes() {
+        int mask = 0;
+        for (int id = 0; id < 7; id++) {
+            if (isAccessibilityNodeVisible(id)) mask |= 1 << id;
+        }
+        if (mask != accessibilityMask) {
+            accessibilityMask = mask;
+            removeCallbacks(accessibilityChanged);
+            post(accessibilityChanged);
+        }
+        if (!shownText.equals(accessibilityText)) {
+            accessibilityText = shownText;
+            removeCallbacks(accessibilityTextChanged);
+            post(accessibilityTextChanged);
+        }
+    }
+
+    private final Runnable accessibilityChanged = () -> accessibilityHelper.invalidateRoot();
+    private final Runnable accessibilityTextChanged = () -> accessibilityHelper.invalidateVirtualView(ACCESSIBILITY_TEXT);
+
+    @Override
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return accessibilityHelper.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, @Nullable Rect previousRect) {
+        super.onFocusChanged(gainFocus, direction, previousRect);
+        if (accessibilityHelper != null) accessibilityHelper.onFocusChanged(gainFocus, direction, previousRect);
+    }
+
+    private class AccessibilityHelper extends ExploreByTouchHelper {
+        private final Rect bounds = new Rect();
+        private final RectF button = new RectF();
+
+        AccessibilityHelper(View host) {
+            super(host);
+        }
+
+        @Override
+        protected void onPopulateNodeForHost(@NonNull AccessibilityNodeInfoCompat info) {
+            super.onPopulateNodeForHost(info);
+            info.setClassName("android.view.ViewGroup");
+            info.setFocusable(false);
+            info.setClickable(false);
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            final int id = hitAny(x, y);
+            if (isAccessibilityNodeVisible(id)) return id;
+            return isAccessibilityNodeVisible(ACCESSIBILITY_TEXT) && textRect.contains(x, y) ? ACCESSIBILITY_TEXT : INVALID_ID;
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(List<Integer> ids) {
+            for (int id = 0; id < 7; id++) {
+                if (isAccessibilityNodeVisible(id)) ids.add(id);
+            }
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            if (id == 6) {
+                button.set(textRect);
+            } else if (id == 4 || id == 5) {
+                button.set(id == 4 ? langMainRect : gearRect);
+            } else {
+                button.set(id == 0 ? editMainRect : id == 1 ? sendRect : id == 2 ? menuRect : revertRect);
+                final float cx = island.left, cy = island.centerY();
+                button.set(cx + (button.left - cx) * islandScale, cy + (button.top - cy) * islandScale + islandDy,
+                    cx + (button.right - cx) * islandScale, cy + (button.bottom - cy) * islandScale + islandDy);
+            }
+            button.roundOut(bounds);
+            info.setBoundsInParent(bounds);
+            if (id == ACCESSIBILITY_TEXT) {
+                info.setClassName("android.widget.TextView");
+                info.setText(shownText.trim().isEmpty() ? (placeholder != null && !placeholder.isEmpty() ? placeholder : LocaleController.getString(R.string.SpeechToTextListening)) : shownText);
+
+                if (layout != null && layout.getHeight() > viewport) {
+                    info.setScrollable(true);
+                    info.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD);
+                    info.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD);
+                }
+                return;
+            }
+            info.setClassName("android.widget.Button");
+            if (id == 0) info.setText(pillLabel());
+            else if (id == 1) info.setText(sendLabel);
+            else if (id == 2) info.setText(LocaleController.getString(R.string.SpeechToTextAllStyles));
+            else if (id == 3) info.setText(LocaleController.getString(R.string.Undo));
+            else if (id == 5) info.setText(LocaleController.getString(R.string.SpeechToTextSettings));
+            else info.setText(languageName != null && !languageName.isEmpty() ? languageName : DETECTING);
+            info.setClickable(true);
+            info.setEnabled(isAccessibilityNodeVisible(id));
+            info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+            if (!isAccessibilityNodeVisible(id)) return false;
+            if (id == ACCESSIBILITY_TEXT) {
+                if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD) {
+                    final int direction = action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD ? 1 : -1;
+                    final float maximum = Math.max(0, (layout == null ? 0 : layout.getHeight()) - viewport);
+                    final float moved = Math.max(0, Math.min(maximum, scroll + direction * viewport * 0.8f));
+                    if (moved == scroll) return false;
+                    follow = false;
+                    flingV = 0;
+                    scroll = moved;
+                    invalidate();
+                    invalidateVirtualView(id);
+                    return true;
+                }
+            }
+
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false;
+            if (id == ACCESSIBILITY_TEXT) return false;
+            if (id == 0) delegate.onEditClick();
+            else if (id == 1) delegate.onSendClick();
+            else if (id == 2) delegate.onEditMenuClick(new RectF(editRect.left, editRect.top + islandDy, editRect.right, editRect.bottom + islandDy));
+            else if (id == 3) delegate.onRevertClick();
+            else if (id == 4) delegate.onLanguageClick();
+            else delegate.onSettingsClick();
+            return true;
+        }
+    }
+
 }

@@ -14,20 +14,30 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.customview.widget.ExploreByTouchHelper;
+
+import java.util.List;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AiButtonDrawable;
@@ -53,6 +63,7 @@ public class DictationOverlay extends FrameLayout {
     private static final CubicBezierInterpolator SPRINGY = new CubicBezierInterpolator(.34, 1.32, .5, 1);
 
     private final Delegate delegate;
+    private AccessibilityHelper accessibilityHelper;
     private final Theme.ResourcesProvider rp;
     public final View anchorView; // the pill's rect — the morph menu grows out of it
     public final View languageAnchorView; // the language pill's language part — its menu opens from it
@@ -91,12 +102,17 @@ public class DictationOverlay extends FrameLayout {
     public DictationOverlay(Context context, Theme.ResourcesProvider rp, Delegate delegate) {
         super(context);
         this.delegate = delegate;
+        accessibilityHelper = new AccessibilityHelper(this);
+        ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
+
         this.rp = rp;
         setWillNotDraw(false);
         setClipChildren(false);
         anchorView = new View(context);
+        anchorView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(anchorView, new LayoutParams(dp(10), dp(10)));
         languageAnchorView = new View(context);
+        languageAnchorView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(languageAnchorView, new LayoutParams(dp(10), dp(10)));
         aiIcon = new AiButtonDrawable(context);
         aiIcon.setCallback(this);
@@ -187,6 +203,7 @@ public class DictationOverlay extends FrameLayout {
     public void setIsland(boolean shown) {
         if (islandShown == shown) return;
         islandShown = shown;
+        updateAccessibility();
         if (shown) {
             islandOutT.force(0);
             islandT.force(0);
@@ -209,6 +226,7 @@ public class DictationOverlay extends FrameLayout {
     public void setStopMode(boolean stop) {
         if (stopMode == stop) return;
         stopMode = stop;
+        updateAccessibility();
         if (!islandShown) stopModeT.force(stop ? 1 : 0);
         if (!stop) AndroidUtilities.runOnUIThread(aiIcon::animate, 120);
         invalidate();
@@ -217,6 +235,7 @@ public class DictationOverlay extends FrameLayout {
     public void setRevert(boolean shown) {
         if (revertShown == shown) return;
         revertShown = shown;
+        updateAccessibility();
         invalidate();
     }
 
@@ -227,6 +246,7 @@ public class DictationOverlay extends FrameLayout {
     public void setLabel(CharSequence text, boolean busy) {
         if (busy && !this.busy) busySince = SystemClock.uptimeMillis();
         this.busy = busy;
+        updateAccessibility();
         // "…" is drawn as three softly pulsing dots of its own, not as part of the word
         String t = text == null ? "" : text.toString();
         if (t.endsWith("…")) t = t.substring(0, t.length() - 1);
@@ -441,6 +461,7 @@ public class DictationOverlay extends FrameLayout {
     public void setSettings(boolean shown) {
         if (settingsShown == shown) return;
         settingsShown = shown;
+        updateAccessibility();
         if (shown && settingsT.get() <= 0f) snapSettingsWidth = true;
         invalidate();
     }
@@ -501,6 +522,7 @@ public class DictationOverlay extends FrameLayout {
             snapSettingsWidth = true;
         }
         languageKnown = known;
+        updateAccessibility();
         languageLabel.setText(known ? name : DETECTING, animated);
         invalidate();
     }
@@ -597,6 +619,111 @@ public class DictationOverlay extends FrameLayout {
         }
     }
 
+    private void updateAccessibility() {
+        accessibilityHelper.invalidateRoot();
+        removeCallbacks(accessibilityChanged);
+        postDelayed(accessibilityChanged, 400);
+    }
+
+    private final Runnable accessibilityChanged = () -> accessibilityHelper.invalidateRoot();
+
+    private boolean isAccessibilityButtonVisible(int id) {
+        if (currentMenu != null || getVisibility() != VISIBLE) return false;
+        if (id == 3 || id == 4) return settingsShown && settingsT.get() > 0.7f && !settings.isEmpty();
+        if (!islandShown || islandT.get() < 0.7f || pill.isEmpty()) return false;
+        if (id == 0) return true;
+        if (id == 1) return !busy && !stopMode && !menuHit.isEmpty();
+        return id == 2 && revertShown && !busy && !revert.isEmpty();
+    }
+
+    @Override
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        if (currentMenu != null) return super.dispatchHoverEvent(event);
+        return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (currentMenu != null) return super.dispatchKeyEvent(event);
+        return accessibilityHelper.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, @Nullable Rect previousRect) {
+        super.onFocusChanged(gainFocus, direction, previousRect);
+        if (accessibilityHelper != null) accessibilityHelper.onFocusChanged(gainFocus, direction, previousRect);
+    }
+
+    private class AccessibilityHelper extends ExploreByTouchHelper {
+        private final Rect bounds = new Rect();
+        private final RectF button = new RectF();
+
+        AccessibilityHelper(View host) {
+            super(host);
+        }
+
+        private void getBounds(int id) {
+            if (id == 0) {
+                button.set(pill);
+                if (!busy && !stopMode && !menuHit.isEmpty()) button.right = menuHit.left;
+            } else if (id == 1) button.set(menuHit);
+            else if (id == 2) button.set(revert);
+            else if (id == 3) button.set(gearHit);
+            else {
+                button.set(settings);
+            }
+            button.roundOut(bounds);
+        }
+
+        @Override
+        protected void onPopulateNodeForHost(@NonNull AccessibilityNodeInfoCompat info) {
+            super.onPopulateNodeForHost(info);
+            info.setClassName("android.view.ViewGroup");
+            info.setFocusable(false);
+            info.setClickable(false);
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            final int id = hit(x, y);
+            return isAccessibilityButtonVisible(id) ? id : INVALID_ID;
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(List<Integer> ids) {
+            for (int id = 0; id < 5; id++) {
+                if (isAccessibilityButtonVisible(id)) ids.add(id);
+            }
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            getBounds(id);
+            info.setBoundsInParent(bounds);
+            info.setClassName("android.widget.Button");
+            if (id == 0) info.setText(busy || stopMode ? LocaleController.getString(R.string.Stop) : label.getText());
+            else if (id == 1) info.setText(LocaleController.getString(R.string.SpeechToTextAllStyles));
+            else if (id == 2) info.setText(LocaleController.getString(R.string.Undo));
+            else if (id == 3) info.setText(LocaleController.getString(R.string.SpeechToTextSettings));
+            else info.setText(languageLabel.getText());
+            if (id == 0 && busy) info.setStateDescription(label.getText());
+            info.setEnabled(isAccessibilityButtonVisible(id));
+            info.setClickable(true);
+            info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK || !isAccessibilityButtonVisible(id)) return false;
+            if (id == 0) delegate.onIslandMain();
+            else if (id == 1) delegate.onIslandMenu(anchorView);
+            else if (id == 2) delegate.onIslandReset();
+            else if (id == 3) delegate.onIslandSettings();
+            else delegate.onIslandLanguage(languageAnchorView);
+            return true;
+        }
+    }
+
     private int hit(float x, float y) {
         final float slop = dp(4);
         if (settingsShown && settingsT.get() > .7f && !settings.isEmpty() && y >= settings.top - slop && y <= settings.bottom + slop) {
@@ -683,6 +810,7 @@ public class DictationOverlay extends FrameLayout {
 
     public void addMenu(org.telegram.ui.Gifts.GiftMarketMorphMenu menu) {
         currentMenu = menu;
+        updateAccessibility();
         addView(menu, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         invalidate();
     }
@@ -692,6 +820,7 @@ public class DictationOverlay extends FrameLayout {
         super.onViewRemoved(child);
         if (child == currentMenu) {
             currentMenu = null;
+        updateAccessibility();
             invalidate();
         }
     }
