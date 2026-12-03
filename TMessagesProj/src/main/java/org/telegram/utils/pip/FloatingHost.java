@@ -1172,6 +1172,23 @@ final class FloatingHost {
         contentFrameLayout.addView(placeholderView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (isRound) {
+            contentFrameLayout.setContentDescription(LocaleController.getString(R.string.AttachVideo));
+            contentFrameLayout.setOnClickListener(v -> togglePlayback());
+            contentFrameLayout.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName(android.widget.Button.class.getName());
+                    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,
+                        LocaleController.getString(content.isPlaying() ? R.string.AccActionPause : R.string.AccActionPlay)));
+                }
+            });
+            androidx.core.view.ViewCompat.addAccessibilityAction(contentFrameLayout, LocaleController.getString(R.string.Close), (v, args) -> {
+                if (isDismissing || isSlidingOut || isHidden) return false;
+                session.dismissByUser(true);
+                return true;
+            });
             roundProgressView = new RoundProgressView(context);
             contentFrameLayout.addView(roundProgressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             return;
