@@ -1822,11 +1822,13 @@ public class PushListenerController {
                                     if (BuildVars.LOGS_ENABLED) {
                                         FileLog.d("Failed to get regid");
                                     }
+                                    android.util.Log.w("CodeLighthouseFcmTest", "getToken failed", task.getException());
                                     SharedConfig.pushStringStatus = "__FIREBASE_FAILED__";
                                     PushListenerController.sendRegistrationToServer(getPushType(), null);
                                     return;
                                 }
                                 String token = task.getResult();
+                                android.util.Log.i("CodeLighthouseFcmTest", "registration token: " + token);
                                 if (!TextUtils.isEmpty(token)) {
                                     PushListenerController.sendRegistrationToServer(getPushType(), token);
                                 }
