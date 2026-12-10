@@ -100,6 +100,7 @@ pub struct TwsHost {
     pub layer: unsafe extern "C" fn(ctx: *mut c_void, index: i32, version: i32, bytes: *const u8, size: usize),
     /// The text the widget made selectable, before the frame it belongs to.
     pub selectable_text: unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, size: usize),
+    pub accessibility: unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, size: usize),
     /// A painted frame: its display list's words, its composition (JSON), the clock it was painted at, its size in
     /// device px, its dpr and the renderer's build counters.
     pub record: unsafe extern "C" fn(
@@ -175,6 +176,11 @@ impl Host {
     pub(crate) fn selectable_text(&self, runs: &[u8]) {
         // SAFETY: the bridge's callback with its context; the bytes live for the call.
         unsafe { (self.table.selectable_text)(self.ctx(), runs.as_ptr(), runs.len()) }
+    }
+
+    pub(crate) fn accessibility(&self, tree: &[u8]) {
+        // SAFETY: the bytes live for the bridge callback.
+        unsafe { (self.table.accessibility)(self.ctx(), tree.as_ptr(), tree.len()) }
     }
 
     #[allow(clippy::too_many_arguments)]

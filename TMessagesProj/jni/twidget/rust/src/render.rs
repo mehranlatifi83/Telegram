@@ -212,6 +212,7 @@ struct Job {
     composition: Composition,
     changed: Vec<usize>,
     text: Option<Vec<u8>>,
+    accessibility: Option<Vec<u8>>,
     clock: f64,
     width: i32,
     height: i32,
@@ -245,6 +246,7 @@ struct State {
     broken: bool,
     text_layouts: u64,
     last_text: Vec<u8>,
+    last_accessibility: Vec<u8>,
     cursor: Vec<u8>,
     scheduled: f64,
     /// The bits waiting for the end of the host thread's work, how deep in it, and whether the client knows the
@@ -321,6 +323,7 @@ impl AndroidRenderer {
                 broken: false,
                 text_layouts: u64::MAX,
                 last_text: b"[]".to_vec(),
+                last_accessibility: b"[]".to_vec(),
                 cursor: b"auto".to_vec(),
                 scheduled: -1.0,
                 pending: 0,
@@ -584,6 +587,12 @@ impl Inner {
                     job.text = Some(text);
                 }
             }
+            // ARIA states can change without running layout.
+            let tree = st.doc.accessibility_json();
+            if tree != st.last_accessibility {
+                st.last_accessibility = tree.clone();
+                job.accessibility = Some(tree);
+            }
             if flags::conformance() {
                 let mut work = Json::object();
                 work.set("receive", st.receive_ms)
@@ -647,6 +656,7 @@ impl Inner {
             composition,
             changed,
             text: None,
+            accessibility: None,
             clock: clock_s(),
             width: st.doc.px_width() as i32,
             height: st.doc.px_height() as i32,
@@ -771,6 +781,9 @@ fn record(shared: &Shared, mut job: Job) -> Result<(), &'static str> {
     }
     if let Some(text) = &job.text {
         host.selectable_text(text);
+    }
+    if let Some(tree) = &job.accessibility {
+        host.accessibility(tree);
     }
     let started = now_ms();
     let list = encode::display_list(&job.list);

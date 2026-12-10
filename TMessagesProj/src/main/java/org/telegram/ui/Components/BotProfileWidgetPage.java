@@ -21,6 +21,8 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.utils.twidget.WidgetMedia;
+import org.telegram.utils.twidget.WidgetAccessibility;
+import org.telegram.utils.twidget.WidgetSandboxSession;
 import org.telegram.utils.twidget.WidgetProfileDebug;
 import org.telegram.utils.twidget.WidgetSandboxMessage;
 import org.telegram.utils.twidget.WidgetSandboxTheme;
@@ -170,6 +172,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
         shown = false;
         player.setVisible(false);
         player.unbind();
+        widgetView.updateAccessibility();
         if (message != null) WidgetMedia.onHidden(message);
     }
 
@@ -277,6 +280,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
     @Override
     public void invalidateWidget() {
         widgetView.invalidate();
+        widgetView.updateAccessibility();
         delegate.onContentChanged();
     }
 
@@ -303,8 +307,84 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
 
     /** The widget itself: as tall as its page (at least the viewport, at most the page ceiling), scrolled with the page. */
     private class WidgetView extends View {
+        private WidgetAccessibility tree = WidgetAccessibility.EMPTY;
+        private final androidx.customview.widget.ExploreByTouchHelper accessibilityHelper;
+
         WidgetView(Context context) {
             super(context);
+            accessibilityHelper = new androidx.customview.widget.ExploreByTouchHelper(this) {
+                @Override
+                protected int getVirtualViewAt(float x, float y) {
+                    android.graphics.Rect bounds = new android.graphics.Rect();
+                    for (int i = tree.nodes.size() - 1; i >= 0; i--) {
+                        bounds(tree.nodes.get(i), bounds);
+                        if (bounds.contains((int) x, (int) y)) return i;
+                    }
+                    return INVALID_ID;
+                }
+
+                @Override
+                protected void getVisibleVirtualViews(java.util.List<Integer> ids) {
+                    for (int i = 0; i < tree.nodes.size(); i++) ids.add(i);
+                }
+
+                @Override
+                protected void onPopulateNodeForVirtualView(int id, androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
+                    android.graphics.Rect bounds = new android.graphics.Rect();
+                    if (id >= tree.nodes.size()) {
+                        info.setContentDescription("");
+                        info.setBoundsInParent(new android.graphics.Rect(0, 0, 1, 1));
+                        info.setVisibleToUser(false);
+                        return;
+                    }
+                    WidgetAccessibility.Node node = tree.nodes.get(id);
+                    bounds(node, bounds);
+                    info.setBoundsInParent(bounds);
+                    info.setText(node.name == null ? "" : node.name);
+                    info.setHeading(node.isHeading());
+                    info.setClassName(node.actionable ? android.widget.Button.class.getName() : android.widget.TextView.class.getName());
+                    info.setEnabled(!node.disabled);
+                    if (node.actionable && !node.disabled) {
+                        info.setClickable(true);
+                        info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK);
+                    }
+                }
+
+                @Override
+                protected boolean onPerformActionForVirtualView(int id, int action, android.os.Bundle arguments) {
+                    if (action != androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK || !shown || id >= tree.nodes.size() || message == null || !message.scriptsRunning()) return false;
+                    WidgetAccessibility.Node node = tree.nodes.get(id);
+                    if (!node.actionable || node.disabled) return false;
+                    float x = node.x + node.width / 2f, y = node.y + node.height / 2f;
+                    message.touch(0, x, y, 0, true, false, 0, 0);
+                    message.touch(2, x, y, 0, true, false, 0, 0);
+                    return true;
+                }
+            };
+            androidx.core.view.ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
+        }
+
+        private void bounds(WidgetAccessibility.Node node, android.graphics.Rect out) {
+            WidgetSandboxSession.Frame frame = message == null ? null : message.frame();
+            float density = AndroidUtilities.density;
+            if (frame != null && frame.width > 0) density *= getWidth() / (float) frame.width;
+            out.set((int) Math.floor(node.x * density), (int) Math.floor(node.y * density),
+                (int) Math.ceil((node.x + Math.max(1, node.width)) * density),
+                (int) Math.ceil((node.y + Math.max(1, node.height)) * density));
+        }
+
+        private void updateAccessibility() {
+            WidgetSandboxSession.Frame frame = shown && message != null ? message.frame() : null;
+            WidgetAccessibility next = frame == null ? WidgetAccessibility.EMPTY : frame.accessibility;
+            if (tree != next) {
+                tree = next;
+                accessibilityHelper.invalidateRoot();
+            }
+        }
+
+        @Override
+        public boolean dispatchHoverEvent(MotionEvent event) {
+            return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
         }
 
         @Override

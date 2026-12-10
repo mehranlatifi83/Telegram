@@ -31,6 +31,11 @@ function(twidget_target_sources target)
             message(FATAL_ERROR "twidget: ${required} is missing: build it with prebuild/build_twidget_rust.sh")
         endif()
     endforeach()
+    file(SHA256 "${rust_include}/twidget_rust.h" built_rust_header)
+    file(SHA256 "${bridge_dir}/rust/include/twidget_rust.h" source_rust_header)
+    if(NOT built_rust_header STREQUAL source_rust_header)
+        message(FATAL_ERROR "twidget: stale Rust prebuild: rebuild it with prebuild/build_twidget_rust.sh")
+    endif()
     # What `cargo rustc -- --print native-static-libs` lists besides the libraries below: the unwinder, which the
     # NDK's clang links itself.
     set_property(TARGET "${target}" APPEND PROPERTY LINK_LIBRARIES "${rust_library}")

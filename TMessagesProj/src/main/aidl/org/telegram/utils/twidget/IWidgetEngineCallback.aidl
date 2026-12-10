@@ -33,6 +33,8 @@ interface IWidgetEngineCallback {
             float layoutMs, int passes, int builds);
     void recordLayer(int index, int version, in byte[] list);
     void selectableText(in byte[] runs);
+    /** What a screen reader finds in the widget (WidgetSandboxBackend#accessibilityTree). */
+    void accessibilityTree(in byte[] tree);
     void signal(int kind, in byte[] message);
     /**
      * What the engine's work changed for the client's frame clock (WidgetSandboxSession#onWorkerState): `bits` 1 the
