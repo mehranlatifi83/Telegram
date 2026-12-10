@@ -4,7 +4,7 @@ This repository tracks **accessibility work on [Telegram for Android](https://gi
 
 > The branches here exist so that each change stays small enough to review on its own, and so that all of them can be tested together before being offered upstream. A build of the merged work is [published here](#builds) as well, for people who would rather have the changes now than wait for them to land upstream.
 
-Currently based on Telegram for Android **13.4.3**.
+Currently based on Telegram for Android **13.4.6**.
 
 ## Branches
 

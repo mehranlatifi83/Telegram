@@ -56,6 +56,19 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" "build-tools;35.0.0" "build-tools;36.0.0" "platforms;android-36" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
+      - name: Rebuild the widget engine when its ABI changes
+        run: |
+          dir=TMessagesProj/jni
+          header="$dir/twidget/rust/include/twidget_rust.h"
+          if [ ! -f "$header" ] || cmp -s "$header" "$dir/prebuild/include/twidget_rust/twidget_rust.h"; then
+            exit 0
+          fi
+          (
+            cd "$dir/twidget/rust"
+            rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          )
+          ANDROID_SDK_ROOT="$ANDROID_HOME" ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" bash "$dir/prebuild/build_twidget_rust.sh"
+
       - name: Local build files
         env:
           LOCAL_BUILD_FILES: ${{ secrets.LOCAL_BUILD_FILES }}
