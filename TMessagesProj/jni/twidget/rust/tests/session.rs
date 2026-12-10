@@ -117,6 +117,7 @@ fn a_widget_boots_renders_and_is_recorded() {
         state,
         layer,
         selectable_text,
+        accessibility: selectable_text,
         record,
         intl,
         release,
