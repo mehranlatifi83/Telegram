@@ -123,6 +123,48 @@ public class FeedPostTextView extends LinkSpanDrawable.LinksTextView {
     private SpannableStringBuilder source;
     private int wrappedWidth;
 
+    CharSequence getPostText() {
+        return source;
+    }
+
+    boolean canCopy() {
+        return !noforwards;
+    }
+
+    boolean areSpoilersRevealed() {
+        return spoilersRevealed;
+    }
+
+    private Runnable onSpoilersRevealed;
+
+    void setOnSpoilersRevealed(Runnable listener) {
+        onSpoilersRevealed = listener;
+    }
+
+    boolean showSpoilers() {
+        if (spoilersRevealed || revealing) return false;
+        spoilersRevealed = true;
+        invalidateSpoilers();
+        if (onSpoilersRevealed != null) onSpoilersRevealed.run();
+        return true;
+    }
+
+    boolean copyForAccessibility(Object span) {
+        if (noforwards || source == null || source.getSpanStart(span) < 0) return false;
+        if (span instanceof URLSpanMono && monoCopier != null) {
+            monoCopier.copy((URLSpanMono) span);
+            return true;
+        }
+        return span instanceof CodeHighlighting.Span && copyCode((CodeHighlighting.Span) span);
+    }
+
+    private boolean copyCode(CodeHighlighting.Span span) {
+        if (noforwards || span.code == null || !AndroidUtilities.addToClipboard(span.code)) return false;
+        BulletinFactory.global().createCopyBulletin(org.telegram.messenger.LocaleController.getString(R.string.CodeCopied)).show();
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        return true;
+    }
+
     private void applyText(SpannableStringBuilder text) {
         setText(text, BufferType.SPANNABLE);
         if (getText() instanceof Spannable) {
@@ -438,10 +480,11 @@ public class FeedPostTextView extends LinkSpanDrawable.LinksTextView {
     private void reveal(float x, float y) {
         if (spoilersRevealed || revealing || spoilers.isEmpty()) return;
         revealing = true;
+        final CharSequence post = source;
         spoilers.get(0).setOnRippleEndCallback(() -> post(() -> {
+            if (source != post) return;
             revealing = false;
-            spoilersRevealed = true;
-            invalidateSpoilers();
+            showSpoilers();
         }));
         final float radius = (float) Math.hypot(getWidth(), getHeight());
         for (SpoilerEffect spoiler : spoilers) {
@@ -548,11 +591,7 @@ public class FeedPostTextView extends LinkSpanDrawable.LinksTextView {
                 reveal(x - getTotalPaddingLeft() + getScrollX(), y - getTotalPaddingTop() + getScrollY());
                 break;
             case TARGET_COPY:
-                if (pressedCopy != null && pressedCopy.span.code.code != null) {
-                    AndroidUtilities.addToClipboard(pressedCopy.span.code.code);
-                    BulletinFactory.global().createCopyBulletin(org.telegram.messenger.LocaleController.getString(R.string.CodeCopied)).show();
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                }
+                if (pressedCopy != null) copyCode(pressedCopy.span.code);
                 break;
             case TARGET_MONO:
                 if (pressedMono != null && monoCopier != null) monoCopier.copy(pressedMono);

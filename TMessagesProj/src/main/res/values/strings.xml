@@ -12131,6 +12131,7 @@
     <string name="NewsTranslatedFrom">Translated from %1$s.</string>
     <string name="NewsTranslatedFromOther">Translated from %1$s.</string>
     <string name="NewsTranslated">Translated.</string>
+    <string name="AccNewsRevealSpoiler">Reveal spoiler</string>
     <string name="NewsShowTranslation">Show Translation</string>
     <string name="NewsSettings">News Settings</string>
     <string name="NewsSettingsInterests">Interests</string>

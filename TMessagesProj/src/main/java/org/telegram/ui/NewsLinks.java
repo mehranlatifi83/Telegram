@@ -249,6 +249,15 @@ public class NewsLinks {
         }
     }
 
+    private ItemOptions makeLinkOptions(LinkSpanDrawable.LinksTextView view) {
+        // Compact posts expose their links without laying out a visible body.
+        android.view.View anchor = view;
+        while (!anchor.isShown() && anchor.getParent() instanceof android.view.View) {
+            anchor = (android.view.View) anchor.getParent();
+        }
+        return ItemOptions.makeOptions(fragment, anchor, true);
+    }
+
     private ScrimOptions makeScrim(ItemOptions options) {
         final ScrimOptions dialog = new ScrimOptions(fragment.getContext(), resourcesProvider);
         options.setOnDismiss(dialog::dismissFast);
@@ -256,6 +265,11 @@ public class NewsLinks {
     }
 
     private void show(ScrimOptions dialog, ItemOptions options, LinkSpanDrawable.LinksTextView view, CharacterStyle span, CharSequence replaceText) {
+        if (!view.isShown()) {
+            options.setOnDismiss(null);
+            options.show();
+            return;
+        }
         dialog.setItemOptions(options);
         dialog.setScrim(view, span, replaceText, Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
         fragment.showDialog(dialog);
@@ -266,7 +280,7 @@ public class NewsLinks {
         final Context context = fragment.getParentActivity();
         // An open from this menu is the tap's open_link / open_iv.
         final Runnable feed = () -> hostOpens(message, span);
-        final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+        final ItemOptions options = makeLinkOptions(view);
         final ScrimOptions dialog = makeScrim(options);
 
         final boolean allowCustomTabs = !Browser.isInternalUri(Uri.parse(str), null);
@@ -368,7 +382,7 @@ public class NewsLinks {
                 isChannel = ChatObject.isChannelAndNotMegaGroup((TLRPC.Chat) obj);
             } else did = 0;
 
-            final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+            final ItemOptions options = makeLinkOptions(view);
             final ScrimOptions dialog = makeScrim(options);
             if (did != 0) {
                 options.add(isChannel ? R.drawable.msg_channel : R.drawable.msg_discussion, getString(isChannel ? R.string.ViewChannel : R.string.SendMessage), () -> {
@@ -435,7 +449,7 @@ public class NewsLinks {
         final long selfDialogId = UserConfig.getInstance(currentAccount()).getClientUserId();
         final String formattedDate = LocaleController.formatEntityFormattedDate(entity, true);
 
-        final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+        final ItemOptions options = makeLinkOptions(view);
         final ScrimOptions dialog = makeScrim(options);
         options.add(R.drawable.msg_copy, getString(R.string.RelativeDateMenuCopy), () -> {
             dialog.dismiss();
@@ -484,7 +498,7 @@ public class NewsLinks {
         final TLRPC.User[] user = new TLRPC.User[1];
         final Runnable show = () -> {
             if (fragment.getParentActivity() == null) return;
-            final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+            final ItemOptions options = makeLinkOptions(view);
             final ScrimOptions dialog = makeScrim(options);
             if (valid && controller().config.walletAvailable.get()) {
                 options.add(R.drawable.ic_gram, getString(R.string.WalletSendMoney), () -> {
@@ -542,7 +556,7 @@ public class NewsLinks {
         int reqId = connections.sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             progress.end();
             if (fragment.getParentActivity() == null) return;
-            final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+            final ItemOptions options = makeLinkOptions(view);
             final ScrimOptions dialog = makeScrim(options);
             options.add(R.drawable.msg_copy, getString(R.string.CopyCardNumber), () -> {
                 dialog.dismiss();
@@ -574,7 +588,7 @@ public class NewsLinks {
             if (fragment.getParentActivity() == null) return;
             final TLRPC.UserFull userInfo = user != null ? controller().getUserFull(user.id) : null;
 
-            final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
+            final ItemOptions options = makeLinkOptions(view);
             final ScrimOptions dialog = new ScrimOptions(fragment.getContext(), resourcesProvider);
             options.setOnDismiss(dialog::dismiss);
 
