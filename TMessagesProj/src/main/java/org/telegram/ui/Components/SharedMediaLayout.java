@@ -2854,6 +2854,22 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             mediaPages[a].listView.setClipToPadding(false);
             mediaPages[a].listView.setSectionsType(RecyclerListView.SECTIONS_TYPE_DATE);
             mediaPages[a].listView.setLayoutManager(layoutManager);
+            mediaPage.listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+                @Override
+                public boolean canMove(int position) {
+                    RecyclerView.Adapter<?> adapter = mediaPage.listView.getAdapter();
+                    return (isActionModeShowed || storiesContainer != null && storiesContainer.isReordering())
+                        && adapter instanceof StoriesAdapter && ((StoriesAdapter) adapter).canReorder(position);
+                }
+
+                @Override
+                public boolean move(int from, int to) {
+                    StoriesAdapter adapter = (StoriesAdapter) mediaPage.listView.getAdapter();
+                    if (!adapter.swapElements(from, to)) return false;
+                    adapter.reorderDone();
+                    return true;
+                }
+            });
             mediaPages[a].addView(mediaPages[a].listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             mediaPages[a].animationSupportingListView = new InternalListView(context);
             mediaPages[a].animationSupportingListView.setLayoutManager(mediaPages[a].animationSupportingLayoutManager = new GridLayoutManager(context, 3) {
@@ -10830,11 +10846,11 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         public boolean canReorder(int position) {
             if (isArchive) return false;
             if (storiesList == null) return false;
+            if (position < 0 || position >= storiesList.messageObjects.size()) return false;
             if (storiesList instanceof StoriesController.BotPreviewsList) {
                 TLRPC.User user = MessagesController.getInstance(profileActivity.getCurrentAccount()).getUser(dialog_id);
                 return user != null && user.bot && user.bot_has_main_app && user.bot_can_edit;
             }
-            if (position < 0 || position >= storiesList.messageObjects.size()) return false;
             MessageObject messageObject = storiesList.messageObjects.get(position);
             if (storiesList.albumId > 0) {
                 return true;

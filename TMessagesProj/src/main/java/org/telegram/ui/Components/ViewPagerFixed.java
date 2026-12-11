@@ -1752,6 +1752,17 @@ public class ViewPagerFixed extends FrameLayout {
             adapter = new ListAdapter(context);
             adapter.setHasStableIds(hasStableIds);
             listView.setAdapter(adapter);
+            listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+                @Override
+                public boolean canMove(int position) {
+                    return reordering && delegate != null && delegate.canReorder(position);
+                }
+
+                @Override
+                public boolean move(int from, int to) {
+                    return moveTab(from, to);
+                }
+            });
             listView.setOnItemClickListener((view, position, x, y) -> {
                 if (delegate != null && !delegate.canPerformActions()) {
                     return;
@@ -1916,6 +1927,20 @@ public class ViewPagerFixed extends FrameLayout {
         private ItemTouchHelper itemTouchHelper;
         private DefaultItemAnimator itemAnimator;
 
+        private boolean moveTab(int from, int to) {
+            if (!reordering || delegate == null || from < 0 || to < 0 || from >= tabs.size() || to >= tabs.size()) return false;
+            if (!delegate.canReorder(from) || !delegate.canReorder(to))
+                return false;
+            swapItems(tabs, from, to);
+            adapter.notifyItemMoved(from, to);
+            final ArrayList<Integer> ids = new ArrayList<>();
+            for (final Tab tab : tabs) {
+                ids.add(tab.id);
+            }
+            delegate.applyReorder(ids);
+            return true;
+        }
+
         public void setReordering(boolean reordering) {
             if (this.reordering == reordering)
                 return;
@@ -1935,16 +1960,7 @@ public class ViewPagerFixed extends FrameLayout {
                     public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                         final int from = viewHolder.getAdapterPosition();
                         final int to = target.getAdapterPosition();
-                        if (!delegate.canReorder(from) || !delegate.canReorder(to))
-                            return false;
-                        swapItems(tabs, from, to);
-                        adapter.notifyItemMoved(from, to);
-                        final ArrayList<Integer> ids = new ArrayList<>();
-                        for (final Tab tab : tabs) {
-                            ids.add(tab.id);
-                        }
-                        delegate.applyReorder(ids);
-                        return true;
+                        return moveTab(from, to);
                     }
 
                     @Override
