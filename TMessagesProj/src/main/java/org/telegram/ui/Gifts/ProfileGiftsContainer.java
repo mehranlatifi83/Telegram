@@ -370,22 +370,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (fromIndex < 0 || toIndex < 0) {
                         return false;
                     }
-                    if (isCollection) {
-                        list.reorder(fromIndex, toIndex);
-                        parent.collections.updateIcon(list.collectionId);
-                    } else {
-                        list.reorderPinned(fromIndex, toIndex);
-                    }
-                    listView.adapter.notifyItemMoved(fromPosition, toPosition);
-                    listView.adapter.updateWithoutNotify();
-                    if (isCollection) {
-                        parent.fillTabs(true);
-                    }
-                    // the profile may be a main tab: its fragment is not the last one of the stack
-                    if (parent.fragment instanceof ProfileActivity && ((ProfileActivity) parent.fragment).giftsView != null) {
-                        ((ProfileActivity) parent.fragment).giftsView.update();
-                    }
-                    return true;
+                    return moveGift(fromPosition, toPosition, fromIndex, toIndex);
                 }
 
                 @Override
@@ -415,7 +400,47 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 }
             });
             reorder.attachToRecyclerView(listView);
+            listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+                private int giftIndex(int position) {
+                    UItem item = listView.adapter.getItem(position);
+                    if (!reordering || list == null || item == null || !(item.object instanceof TL_stars.SavedStarGift)) return -1;
+                    TL_stars.SavedStarGift gift = (TL_stars.SavedStarGift) item.object;
+                    if (list == parent.list && !gift.pinned_to_top) return -1;
+                    return list.gifts.indexOf(gift);
+                }
+
+                @Override
+                public boolean canMove(int position) {
+                    return giftIndex(position) >= 0;
+                }
+
+                @Override
+                public boolean move(int from, int to) {
+                    int fromIndex = giftIndex(from);
+                    int toIndex = giftIndex(to);
+                    return fromIndex >= 0 && toIndex >= 0 && moveGift(from, to, fromIndex, toIndex);
+                }
+            });
             updateEmptyView();
+        }
+
+        private boolean moveGift(int fromPosition, int toPosition, int fromIndex, int toIndex) {
+            if (isCollection) {
+                list.reorder(fromIndex, toIndex);
+                parent.collections.updateIcon(list.collectionId);
+            } else {
+                list.reorderPinned(fromIndex, toIndex);
+            }
+            listView.adapter.notifyItemMoved(fromPosition, toPosition);
+            listView.adapter.updateWithoutNotify();
+            if (isCollection) {
+                parent.fillTabs(true);
+            }
+            // the profile may be a main tab: its fragment is not the last one of the stack
+            if (parent.fragment instanceof ProfileActivity && ((ProfileActivity) parent.fragment).giftsView != null) {
+                ((ProfileActivity) parent.fragment).giftsView.update();
+            }
+            return true;
         }
 
         public void bind(boolean isCollection, StarsController.GiftsList list) {

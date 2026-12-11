@@ -230,6 +230,24 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         initializeScrollbars = notSoFinalInitializeScrollbars;
     }
 
+    public interface AccessibilityReorder {
+        boolean canMove(int position);
+        boolean move(int from, int to);
+    }
+
+    private AccessibilityReorder accessibilityReorder;
+
+    public void setAccessibilityReorder(AccessibilityReorder reorder) {
+        accessibilityReorder = reorder;
+    }
+
+    private boolean canMoveItem(int from, int to) {
+        Adapter adapter = getAdapter();
+        return accessibilityReorder != null && adapter != null && !isComputingLayout()
+            && from >= 0 && from < adapter.getItemCount() && to >= 0 && to < adapter.getItemCount()
+            && accessibilityReorder.canMove(from) && accessibilityReorder.canMove(to);
+    }
+
     private AccessibilityDelegate accessibilityDelegate = new AccessibilityDelegate() {
         @Override
         public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -237,6 +255,34 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             if (host.isEnabled()) {
                 info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
             }
+            if (accessibilityReorder == null) return;
+            int position = getChildAdapterPosition(host);
+            boolean earlier = canMoveItem(position, position - 1);
+            boolean later = canMoveItem(position, position + 1);
+            if (earlier || later) info.setEnabled(true);
+            if (earlier) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_move_earlier, LocaleController.getString(R.string.AccMoveEarlier)));
+            }
+            if (later) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_move_later, LocaleController.getString(R.string.AccMoveLater)));
+            }
+        }
+
+        @Override
+        public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+            if (accessibilityReorder != null && (action == R.id.acc_move_earlier || action == R.id.acc_move_later)) {
+                int from = getChildAdapterPosition(host);
+                int to = from + (action == R.id.acc_move_earlier ? -1 : 1);
+                if (!canMoveItem(from, to) || !accessibilityReorder.move(from, to)) return false;
+                scrollToPosition(to);
+                host.post(() -> {
+                    if (host.getParent() == RecyclerListView.this && getChildAdapterPosition(host) == to) {
+                        host.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+                    }
+                });
+                return true;
+            }
+            return super.performAccessibilityAction(host, action, args);
         }
     };
 
