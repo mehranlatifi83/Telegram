@@ -735,7 +735,9 @@ public class FilterTabsView extends FrameLayout {
             super.onInitializeAccessibilityNodeInfo(info);
             info.setSelected(currentTab != null && selectedTabId != -1 && currentTab.id == selectedTabId);
             info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrOpenMenu2)));
+            if (!isEditing) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrOpenMenu2)));
+            }
             if (currentTab != null) {
                 StringBuilder sb = new StringBuilder();
                 sb.append(currentTab.title);
@@ -1119,6 +1121,27 @@ public class FilterTabsView extends FrameLayout {
         adapter = new ListAdapter(context);
         adapter.setHasStableIds(true);
         listView.setAdapter(adapter);
+        listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+            @Override
+            public boolean canMove(int position) {
+                if (!isEditing || delegate == null || !delegate.canPerformActions() || position < 0 || position >= tabs.size()) {
+                    return false;
+                }
+                int account = UserConfig.selectedAccount;
+                ArrayList<MessagesController.DialogFilter> filters = MessagesController.getInstance(account).getDialogFilters();
+                if (filters.size() != tabs.size()) return false;
+                MessagesController.DialogFilter filter = filters.get(position);
+                if (positionToStableId.get(position, -1) != (filter.isDefault() ? 0 : filter.localId)) return false;
+                // Dragging All Chats away from the first position snaps back without Premium.
+                return !filter.isDefault() || UserConfig.getInstance(account).isPremium();
+            }
+
+            @Override
+            public boolean move(int from, int to) {
+                adapter.swapElements(from, to);
+                return true;
+            }
+        });
 
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (!delegate.canPerformActions()) {
