@@ -1518,8 +1518,14 @@ public class ViewPagerFixed extends FrameLayout {
             }
 
             @Override
+            public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+                return RecyclerListView.performReorderAction(this, action) || super.performAccessibilityAction(action, arguments);
+            }
+
+            @Override
             public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(info);
+                RecyclerListView.addReorderActions(this, info);
                 info.setSelected(currentTab != null && selectedTabId != -1 && currentTab.id == selectedTabId);
             }
         }
@@ -1752,6 +1758,17 @@ public class ViewPagerFixed extends FrameLayout {
             adapter = new ListAdapter(context);
             adapter.setHasStableIds(hasStableIds);
             listView.setAdapter(adapter);
+            listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+                @Override
+                public boolean canMove(int position) {
+                    return reordering && delegate != null && delegate.canReorder(position);
+                }
+
+                @Override
+                public boolean move(int from, int to) {
+                    return moveTab(from, to);
+                }
+            });
             listView.setOnItemClickListener((view, position, x, y) -> {
                 if (delegate != null && !delegate.canPerformActions()) {
                     return;
@@ -1916,10 +1933,25 @@ public class ViewPagerFixed extends FrameLayout {
         private ItemTouchHelper itemTouchHelper;
         private DefaultItemAnimator itemAnimator;
 
+        private boolean moveTab(int from, int to) {
+            if (!reordering || delegate == null || from < 0 || to < 0 || from >= tabs.size() || to >= tabs.size()) return false;
+            if (!delegate.canReorder(from) || !delegate.canReorder(to))
+                return false;
+            swapItems(tabs, from, to);
+            adapter.notifyItemMoved(from, to);
+            final ArrayList<Integer> ids = new ArrayList<>();
+            for (final Tab tab : tabs) {
+                ids.add(tab.id);
+            }
+            delegate.applyReorder(ids);
+            return true;
+        }
+
         public void setReordering(boolean reordering) {
             if (this.reordering == reordering)
                 return;
             this.reordering = reordering;
+            listView.refreshReorderActions();
             if (this.reordering && itemTouchHelper == null) {
                 itemTouchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
                     @Override
@@ -1935,16 +1967,7 @@ public class ViewPagerFixed extends FrameLayout {
                     public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                         final int from = viewHolder.getAdapterPosition();
                         final int to = target.getAdapterPosition();
-                        if (!delegate.canReorder(from) || !delegate.canReorder(to))
-                            return false;
-                        swapItems(tabs, from, to);
-                        adapter.notifyItemMoved(from, to);
-                        final ArrayList<Integer> ids = new ArrayList<>();
-                        for (final Tab tab : tabs) {
-                            ids.add(tab.id);
-                        }
-                        delegate.applyReorder(ids);
-                        return true;
+                        return moveTab(from, to);
                     }
 
                     @Override
