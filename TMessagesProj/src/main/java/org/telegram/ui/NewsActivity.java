@@ -2182,7 +2182,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         ArrayList<MessageObject> messages = album != null && !album.isEmpty() ? album : new ArrayList<>(Collections.singletonList(message));
         // [NEWS-PREVIEW] A compact row previews its channel as the chat list previews a chat (the post on the chat's
         // wallpaper, the menu under it); an expanded post lifts as a card. Both offer the same actions.
-        if (!isRowExpanded(page, message)) {
+        if (!isRowExpanded(page, message) && AndroidUtilities.displaySize.x <= AndroidUtilities.displaySize.y) {
             showPostChatPreview(page, message, messages, recommended);
             return;
         }
@@ -2800,6 +2800,16 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             mask.setColor(0xffffffff);
             mask.setCornerRadii(up ? new float[] {r, r, 0, 0, 0, 0, 0, 0} : new float[] {0, 0, r, r, 0, 0, 0, 0});
             half.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(selector), null, mask));
+            half.setContentDescription(caption.getText());
+            caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            half.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(view, info);
+                    info.setClassName(android.widget.Button.class.getName());
+                }
+            });
             half.setOnClickListener(v -> (up ? interesting : notInteresting).run());
             row.addView(half, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
         }
@@ -3432,6 +3442,14 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         @Override public boolean onAccessibilityPostAction(FeedItemCell cell, int action) {
             MessageObject message = cell.getMessage();
             if (message == null || isRowMorphing(page, message)) return false;
+            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {
+                openMessage(page, message);
+                return true;
+            }
+            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK) {
+                showPostMenu(page, cell, message, cell.getPostAlbum());
+                return true;
+            }
             if (action == R.id.acc_action_news_show_more && cell.isCut()) {
                 revealMore(page, message);
                 return true;

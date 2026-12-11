@@ -161,5 +161,7 @@
 
     <item name="acc_action_start_dictation" type="id"/>
     <item name="acc_action_stop_dictation" type="id"/>
+    <item name="acc_news_translation" type="id"/>
+    <item name="acc_news_reveal" type="id"/>
     <item name="acc_action_news_show_more" type="id"/>
 </resources>

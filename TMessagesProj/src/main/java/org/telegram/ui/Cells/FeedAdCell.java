@@ -179,7 +179,7 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
         int count = ad.inline != null ? ad.inline.length : 0;
         inlineTexts = new CharSequence[count];
         for (int i = 0; i < count; i++) inlineTexts[i] = Emoji.replaceEmoji(ad.inline[i], inlinePaint.getFontMetricsInt(), false);
-        setContentDescription(style.label + ", " + ad.name + ", " + ad.text);
+        updateDescription();
         syncProgress();
         requestLayout();
         invalidate();
@@ -226,10 +226,26 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
         if (host != null) setProgress(host.getAdProgress());
     }
 
+    private void updateDescription() {
+        if (ad == null) return;
+        StringBuilder text = new StringBuilder(style.label).append(", ").append(ad.name).append(", ").append(ad.text);
+        if (progress > .5f) {
+            if (buttonOnPhoto() && (style.button == NewsAds.BUTTON_PHOTO_BAR || style.button == NewsAds.BUTTON_PHOTO_ISLANDS)) {
+                String domain = ad.domain();
+                if (!TextUtils.isEmpty(domain)) text.append(", ").append(domain);
+            }
+            for (CharSequence label : inlineTexts) text.append(", ").append(label);
+            if (!noButton() && !TextUtils.isEmpty(ad.button)) text.append(", ").append(ad.button);
+        }
+        setContentDescription(text.toString());
+    }
+
     public void setProgress(float value) {
         value = Math.max(0f, Math.min(1f, value));
         if (progress == value) return;
+        boolean changed = (progress > .5f) != (value > .5f);
         progress = value;
+        if (changed) updateDescription();
         requestLayout();
         invalidate();
     }
