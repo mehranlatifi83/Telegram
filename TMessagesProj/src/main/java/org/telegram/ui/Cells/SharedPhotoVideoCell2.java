@@ -54,6 +54,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.AvatarSpan;
+import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CanvasButton;
@@ -465,8 +466,14 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
     }
 
     @Override
+    public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+        return RecyclerListView.performReorderAction(this, action) || super.performAccessibilityAction(action, arguments);
+    }
+
+    @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
+        RecyclerListView.addReorderActions(this, info);
         try {
             if (currentMessageObject != null) {
                 info.setEnabled(true);
@@ -1312,6 +1319,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         if (!animated) {
             animatedReordering.force(reordering);
         }
+        if (isAttachedToWindow()) sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
         invalidate();
     }
 }
