@@ -1518,8 +1518,14 @@ public class ViewPagerFixed extends FrameLayout {
             }
 
             @Override
+            public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+                return RecyclerListView.performReorderAction(this, action) || super.performAccessibilityAction(action, arguments);
+            }
+
+            @Override
             public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(info);
+                RecyclerListView.addReorderActions(this, info);
                 info.setSelected(currentTab != null && selectedTabId != -1 && currentTab.id == selectedTabId);
             }
         }
@@ -1945,6 +1951,7 @@ public class ViewPagerFixed extends FrameLayout {
             if (this.reordering == reordering)
                 return;
             this.reordering = reordering;
+            listView.refreshReorderActions();
             if (this.reordering && itemTouchHelper == null) {
                 itemTouchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
                     @Override
