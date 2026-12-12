@@ -1482,8 +1482,14 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         }
 
         @Override
+        public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+            return RecyclerListView.performReorderAction(this, action) || super.performAccessibilityAction(action, arguments);
+        }
+
+        @Override
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
+            RecyclerListView.addReorderActions(this, info);
             info.setClassName("android.widget.Button");
             info.setClickable(true);
             if (isEnabled()) {
@@ -1803,6 +1809,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             if (!animated) {
                 animatedReordering.force(reordering);
             }
+            if (isAttachedToWindow()) sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
             invalidate();
             setShowPinIcon(!pinned && reordering && !inCollection && (userGift != null && userGift.gift instanceof TL_stars.TL_starGiftUnique), animated);
         }
