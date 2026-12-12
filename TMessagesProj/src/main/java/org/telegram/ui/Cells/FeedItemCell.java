@@ -744,31 +744,87 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         accessibleText.append(spoken);
     }
 
+    // A thumbnail can belong to a document or an audio track, not just a photo.
+    private static CharSequence mediaDescription(MessageObject item, boolean showDetails) {
+        if (item.messageOwner.media instanceof TLRPC.TL_messageMediaPaidMedia) {
+            return showDetails && !TextUtils.isEmpty(item.messageText) ? item.messageText : LocaleController.formatPluralString("Media", 1);
+        }
+        if (item.isLivePhoto()) return LocaleController.getString(R.string.AttachLivePhoto);
+        if (item.isRoundVideo()) return LocaleController.getString(R.string.AttachRound);
+        if (item.isVideo()) {
+            String label = LocaleController.getString(R.string.AttachVideo);
+            int seconds = (int) item.getDuration();
+            return seconds > 0 ? label + ", " + LocaleController.formatDuration(seconds) : label;
+        }
+        if (item.isVoice()) return LocaleController.getString(R.string.AttachAudio);
+        if (item.isMusic()) {
+            String label = LocaleController.getString(R.string.AttachMusic);
+            if (!showDetails) return label;
+            return label + ", " + LocaleController.formatString(R.string.AccDescrMusicInfo, item.getMusicAuthor(), item.getMusicTitle());
+        }
+        if (item.isGif()) return LocaleController.getString(R.string.AttachGif);
+        if (item.isAnyKindOfSticker()) return showDetails && !TextUtils.isEmpty(item.messageText)
+            ? item.messageText : LocaleController.getString(R.string.AttachSticker);
+        if (item.isPhoto()) return LocaleController.getString(R.string.AttachPhoto);
+        if (item.messageOwner.media instanceof TLRPC.TL_messageMediaDocument) {
+            String name = showDetails ? FileLoader.getDocumentFileName(item.getDocument()) : null;
+            String label = LocaleController.getString(R.string.AttachDocument);
+            if (TextUtils.isEmpty(name)) return label;
+            int dot = name.lastIndexOf('.');
+            if (dot > 0 && dot + 1 < name.length()) {
+                return LocaleController.formatString(R.string.AccDescrDocumentType, name.substring(dot + 1).toUpperCase(java.util.Locale.ROOT)) + name;
+            }
+            return label + ", " + name;
+        }
+        if (hasPicture(item)) {
+            if (showDetails && !TextUtils.isEmpty(item.messageText)) return item.messageText;
+            return LocaleController.getString(R.string.AttachPhoto);
+        }
+        return null;
+    }
+
+    private boolean appendMediaDescription() {
+        int start = accessibleText.length();
+        if (album.size() > 1) {
+            boolean photos = true;
+            for (MessageObject item : album) photos &= item.isPhoto();
+            accessibleText.append(LocaleController.formatPluralString(photos ? "Photos" : "Media", album.size()));
+            if (photos) {
+                accessibleText.append("\n");
+                return true;
+            }
+        }
+        for (MessageObject item : album) {
+            boolean details = album.size() == 1 && TextUtils.isEmpty(item.messageOwner.message) && item.messageOwner.rich_message == null;
+            CharSequence description = mediaDescription(item, details);
+            if (TextUtils.isEmpty(description)) continue;
+            if (accessibleText.length() > start) accessibleText.append(", ");
+            accessibleText.append(description.toString());
+        }
+        if (accessibleText.length() == start) return false;
+        accessibleText.append("\n");
+        return true;
+    }
+
     private CharSequence accessiblePost() {
         if (accessibleText != null) return accessibleText;
         accessibleText = new SpannableStringBuilder(title.getText().toString());
         accessibleText.append(", ").append(date.getText()).append("\n");
+        boolean described = appendMediaDescription();
         if (translateState == NewsTranslator.STATE_TRANSLATING) {
             accessibleText.append(LocaleController.getString(R.string.NewsTranslating)).append("\n");
         } else if (showingTranslation) {
             accessibleText.append(translatedFromText(translateFrom, languageName(translateFrom))).append("\n");
         }
-        CharSequence text = body.getPostText();
-        if (text instanceof Spanned) appendPostText((Spanned) text);
-        else if (!TextUtils.isEmpty(text)) accessibleText.append(text);
-        if (!media.isEmpty() && progress < 1f) {
-            accessibleText.append("\n");
-            if (media.size() == 1) {
-                accessibleText.append(LocaleController.getString(media.get(0).isVideo() ? R.string.AttachVideo : R.string.AttachPhoto));
-            } else {
-                accessibleText.append(LocaleController.formatPluralString("Media", media.size()));
-            }
-            if (media.size() == 1) {
-                String duration = videoDuration(media.get(0));
-                if (!TextUtils.isEmpty(duration)) accessibleText.append(", ").append(duration);
-            }
+        // With no caption the body can just repeat the media label.
+        boolean labelOnly = described && TextUtils.isEmpty(message.messageOwner.message)
+            && message.messageOwner.rich_message == null && !showingTranslation;
+        if (!labelOnly) {
+            CharSequence text = body.getPostText();
+            if (text instanceof Spanned) appendPostText((Spanned) text);
+            else if (!TextUtils.isEmpty(text)) accessibleText.append(text);
+            else if (!described) accessibleText.append(preview.getText().toString());
         }
-        if (TextUtils.isEmpty(text) && media.isEmpty()) accessibleText.append(preview.getText().toString());
         if (message.messageOwner.views > 0) {
             accessibleText.append("\n").append(LocaleController.formatPluralString("AccDescrNumberOfViews", message.messageOwner.views));
         }
@@ -1502,8 +1558,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             String text = visible ? videoDuration(media.get(i)) : null;
             ((DurationLabel) duration).reset();
             image.setContentDescription(visible
-                ? LocaleController.getString(media.get(i).isVideo() ? R.string.AttachVideo : R.string.AttachPhoto)
-                    + ", " + (i + 1) + "/" + media.size() + (TextUtils.isEmpty(text) ? "" : ", " + text)
+                ? mediaDescription(media.get(i), false) + ", " + (i + 1) + "/" + media.size()
                 : null);
             duration.setText(text);
             duration.setVisibility(TextUtils.isEmpty(text) ? GONE : VISIBLE);
