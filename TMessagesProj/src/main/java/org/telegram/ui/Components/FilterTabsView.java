@@ -731,8 +731,14 @@ public class FilterTabsView extends FrameLayout {
         }
 
         @Override
+        public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+            return RecyclerListView.performReorderAction(this, action) || super.performAccessibilityAction(action, arguments);
+        }
+
+        @Override
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
+            RecyclerListView.addReorderActions(this, info);
             info.setSelected(currentTab != null && selectedTabId != -1 && currentTab.id == selectedTabId);
             info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
             if (!isEditing) {
@@ -1869,6 +1875,7 @@ public class FilterTabsView extends FrameLayout {
         listView.invalidate();
         adapter.notifyDataSetChanged();
         invalidate();
+        listView.refreshReorderActions();
         if (!isEditing && orderChanged) {
             MessagesStorage.getInstance(UserConfig.selectedAccount).saveDialogFiltersOrder();
             TLRPC.TL_messages_updateDialogFiltersOrder req = new TLRPC.TL_messages_updateDialogFiltersOrder();
