@@ -2228,7 +2228,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         ArrayList<MessageObject> messages = album != null && !album.isEmpty() ? album : new ArrayList<>(Collections.singletonList(message));
         // [NEWS-PREVIEW] A compact row previews its channel as the chat list previews a chat (the post on the chat's
         // wallpaper, the menu under it); an expanded post lifts as a card. Both offer the same actions.
-        if (!isRowExpanded(page, message)) {
+        if (!isRowExpanded(page, message) && AndroidUtilities.displaySize.x <= AndroidUtilities.displaySize.y) {
             showPostChatPreview(page, message, messages, recommended);
             return;
         }
@@ -2856,6 +2856,16 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             mask.setColor(0xffffffff);
             mask.setCornerRadii(up ? new float[] {r, r, 0, 0, 0, 0, 0, 0} : new float[] {0, 0, r, r, 0, 0, 0, 0});
             half.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(selector), null, mask));
+            half.setContentDescription(caption.getText());
+            caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            half.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(view, info);
+                    info.setClassName(android.widget.Button.class.getName());
+                }
+            });
             half.setOnClickListener(v -> (up ? interesting : notInteresting).run());
             row.addView(half, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
         }
@@ -3486,6 +3496,36 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             links.onLongClick(body, message, album, span);
         }
 
+        @Override public boolean onAccessibilityPostAction(FeedItemCell cell, int action) {
+            MessageObject message = cell.getMessage();
+            if (message == null || isRowMorphing(page, message)) return false;
+            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {
+                openMessage(page, message);
+                return true;
+            }
+            if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK) {
+                showPostMenu(page, cell, message, cell.getPostAlbum());
+                return true;
+            }
+            if (action == R.id.acc_action_news_show_more && cell.isCut()) {
+                revealMore(page, message);
+                return true;
+            }
+            final int expectedAction = cell.getProgress() > .5f
+                ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE
+                : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND;
+            if (action != expectedAction) return false;
+            toggleRow(page, cell);
+            return true;
+        }
+
+        @Override public boolean onOpenGallery(FeedItemCell cell, int index) {
+            MessageObject message = cell.getMessage();
+            if (message == null || isRowMorphing(page, message) || index < 0 || index >= cell.getMedia().size()) return false;
+            openGallery(page, cell, index);
+            return true;
+        }
+
         @Override public boolean onLink(MessageObject message, ClickableSpan span) {
             // App fix: a mention by name opens the profile as in a chat (the span would open a browser page with the user's
             // id); a user not loaded opens nothing, as in a chat.
@@ -3535,7 +3575,30 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (child instanceof FeedItemCell) {
                 ((FeedItemCell) child).checkFontSize();
                 ((FeedItemCell) child).syncProgress();
-            } else if (child instanceof FeedAdCell) ((FeedAdCell) child).syncProgress();
+            } else if (child instanceof FeedAdCell) {
+                FeedAdCell adCell = (FeedAdCell) child;
+                adCell.syncProgress();
+                adCell.clearAboutAccessibilityAction();
+                ViewCompat.replaceAccessibilityAction(adCell,
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                    getString(R.string.Open), (view, args) -> {
+                        if (adCell.getAd() == null) return false;
+                        onAdClick(adCell, FeedAdCell.PART_ROW);
+                        return true;
+                    });
+                ViewCompat.replaceAccessibilityAction(adCell,
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                    getString(R.string.AccDescrMoreOptions), (view, args) -> {
+                        if (adCell.getAd() == null) return false;
+                        showAdMenu(adCell);
+                        return true;
+                    });
+                adCell.setAboutAccessibilityAction(ViewCompat.addAccessibilityAction(adCell, getString(R.string.AboutRevenueSharingAds), (view, args) -> {
+                    if (adCell.getAd() == null || getContext() == null) return false;
+                    RevenueSharingAdsInfoBottomSheet.showAlert(getContext(), NewsActivity.this, false, resourceProvider);
+                    return true;
+                }));
+            }
         }
 
         @Override public float getAdProgress() {

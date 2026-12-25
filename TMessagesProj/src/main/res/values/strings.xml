@@ -12327,4 +12327,8 @@
     <string name="SimBindLimitedText">Some features are limited until the SIM card with your number **%1$s** is confirmed in this phone.</string>
     <string name="TimelinePrecisionTip">Hold a handle to trim precisely</string>
     <string name="TimelineSecondsShort">%1$s s</string>
+    <string name="AccNewsRevealSpoiler">Reveal spoiler</string>
+    <string name="AccNewsLinkOptions">Options for %1$s</string>
+    <string name="AccNewsCopyText">Copy %s</string>
+    <string name="AccNewsTimeLeft">%1$s left</string>
 </resources>
