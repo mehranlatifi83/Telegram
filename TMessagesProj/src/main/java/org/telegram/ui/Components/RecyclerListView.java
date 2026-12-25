@@ -230,6 +230,24 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         initializeScrollbars = notSoFinalInitializeScrollbars;
     }
 
+    public interface AccessibilityReorder {
+        boolean canMove(int position);
+        boolean move(int from, int to);
+    }
+
+    private AccessibilityReorder accessibilityReorder;
+
+    public void setAccessibilityReorder(AccessibilityReorder reorder) {
+        accessibilityReorder = reorder;
+    }
+
+    private boolean canMoveItem(int from, int to) {
+        Adapter adapter = getAdapter();
+        return accessibilityReorder != null && adapter != null
+            && from >= 0 && from < adapter.getItemCount() && to >= 0 && to < adapter.getItemCount()
+            && accessibilityReorder.canMove(from) && accessibilityReorder.canMove(to);
+    }
+
     private AccessibilityDelegate accessibilityDelegate = new AccessibilityDelegate() {
         @Override
         public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -239,6 +257,46 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             }
         }
     };
+
+    // Bind these to the item itself. Some lists install their own delegate after attaching a child.
+    public static void addReorderActions(View item, AccessibilityNodeInfo info) {
+        if (!(item.getParent() instanceof RecyclerListView)) return;
+        RecyclerListView list = (RecyclerListView) item.getParent();
+        if (list.accessibilityReorder == null) return;
+        int position = list.getChildAdapterPosition(item);
+        if (position == NO_POSITION) position = list.getChildLayoutPosition(item);
+        boolean earlier = list.canMoveItem(position, position - 1);
+        boolean later = list.canMoveItem(position, position + 1);
+        if (earlier || later) info.setEnabled(true);
+        if (earlier) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_move_earlier, LocaleController.getString(R.string.AccMoveEarlier)));
+        }
+        if (later) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_move_later, LocaleController.getString(R.string.AccMoveLater)));
+        }
+    }
+
+    public static boolean performReorderAction(View item, int action) {
+        if (action != R.id.acc_move_earlier && action != R.id.acc_move_later) return false;
+        if (!(item.getParent() instanceof RecyclerListView)) return false;
+        RecyclerListView list = (RecyclerListView) item.getParent();
+        if (list.isComputingLayout()) return false;
+        int from = list.getChildAdapterPosition(item);
+        int to = from + (action == R.id.acc_move_earlier ? -1 : 1);
+        if (!list.canMoveItem(from, to) || !list.accessibilityReorder.move(from, to)) return false;
+        list.scrollToPosition(to);
+        list.refreshReorderActions();
+        return true;
+    }
+
+    public void refreshReorderActions() {
+        post(() -> {
+            if (!isAttachedToWindow()) return;
+            AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            event.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
+            sendAccessibilityEventUnchecked(event);
+        });
+    }
 
     public void setSelectorTransformer(Consumer<Canvas> transformer) {
         selectorTransformer = transformer;
