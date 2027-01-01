@@ -21,6 +21,7 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.SpannableStringBuilder;
 import android.text.style.ClickableSpan;
+import android.text.style.URLSpan;
 import android.text.style.ParagraphStyle;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
@@ -29,6 +30,8 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.graphics.Rect;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
@@ -72,6 +75,8 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.TextStyleSpan;
 import org.telegram.ui.Components.UItem;
+import org.telegram.ui.Components.URLSpanUserMention;
+import org.telegram.ui.Components.URLSpanNoUnderline;
 import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
@@ -134,7 +139,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
     private boolean showingTranslation;
     private final Drawable viewsEye;
     private final FrameLayout bodyClip;
-    private final TextView body;
+    private final FeedPostTextView body;
     private final HorizontalScrollView gallery;
     private final FrameLayout strip;
     private final ArrayList<BackupImageView> galleryImages = new ArrayList<>();
@@ -242,6 +247,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         // [NEWS-RICH] Quotes, code blocks, spoilers and monospace as a chat draws them; links as a chat opens them.
         final FeedPostTextView links = new FeedPostTextView(context, resourcesProvider);
         body = links;
+        body.setOnSpoilersRevealed(this::postTextChanged);
         links.setMonoCopier(span -> {
             if (host != null && message != null) host.copyMono(message, span);
         });
@@ -327,6 +333,12 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         for (int i = 0; i < durations.length; i++) {
             TextView duration = durations[i] = durationLabel(context);
             addView(duration);
+        }
+        // The post is one reading stop. Only the expanded gallery has independent controls.
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child != gallery) child.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
         swipeTextPaint.setTextSize(dp(12));
         swipeTextPaint.setTypeface(AndroidUtilities.bold());
@@ -626,23 +638,259 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         return message;
     }
 
+    private SpannableStringBuilder accessibleText;
+    private final ArrayList<ClickableSpan> linkOptions = new ArrayList<>();
+    private final ArrayList<Object> copyActions = new ArrayList<>();
+    private boolean hiddenSpoilers;
+
+    public ArrayList<MessageObject> getPostAlbum() {
+        return rawAlbum;
+    }
+
+    private void resetAccessibleText() {
+        accessibleText = null;
+        linkOptions.clear();
+        copyActions.clear();
+        hiddenSpoilers = false;
+    }
+
+    private void postTextChanged() {
+        resetAccessibleText();
+        if (isAttachedToWindow()) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+    }
+
+    private static boolean hasOptions(ClickableSpan span) {
+        if (!(span instanceof URLSpan) || span instanceof URLSpanUserMention) return false;
+        String url = ((URLSpan) span).getURL();
+        return url != null && (!(span instanceof URLSpanNoUnderline)
+            || !url.startsWith("/") && !url.startsWith("video") && !url.startsWith("audio"));
+    }
+
+    private CharSequence actionLabel(Object span) {
+        Spanned text = (Spanned) body.getPostText();
+        int start = text.getSpanStart(span), end = text.getSpanEnd(span);
+        CharSequence label = AndroidUtilities.replaceNewLines(text.toString().substring(start, end));
+        return label.length() > 64 ? label.subSequence(0, 64) + "…" : label;
+    }
+
+    private void appendPostText(Spanned source) {
+        // Keep the original spans for NewsLinks. Only the wrappers go into Android's node.
+        SpannableStringBuilder spoken = new SpannableStringBuilder(source.toString());
+        Object[] spans = source.getSpans(0, source.length(), Object.class);
+        java.util.Arrays.sort(spans, (a, b) -> Integer.compare(source.getSpanStart(a), source.getSpanStart(b)));
+        ArrayList<int[]> hidden = new ArrayList<>();
+        if (!body.areSpoilersRevealed()) {
+            java.util.BitSet mask = new java.util.BitSet(source.length());
+            TLRPC.Message owner = message.messageOwner;
+            boolean translated = showingTranslation && owner.translatedText != null;
+            String original = translated ? owner.translatedText.text : owner.message;
+            ArrayList<TLRPC.MessageEntity> entities = translated ? owner.translatedText.entities : owner.entities;
+            if (entities != null && TextUtils.equals(original, source)) {
+                for (TLRPC.MessageEntity entity : entities) {
+                    if (entity instanceof TLRPC.TL_messageEntitySpoiler && entity.offset >= 0 && entity.offset < source.length() && entity.length > 0) {
+                        mask.set(entity.offset, entity.offset + Math.min(entity.length, source.length() - entity.offset));
+                    }
+                }
+            }
+            for (Object span : spans) {
+                if (!(span instanceof TextStyleSpan) || !((TextStyleSpan) span).isSpoiler()) continue;
+                int start = source.getSpanStart(span), end = source.getSpanEnd(span);
+                if (start >= 0 && end > start) mask.set(start, end);
+            }
+            for (int start = mask.nextSetBit(0); start >= 0; ) {
+                int end = mask.nextClearBit(start);
+                hidden.add(new int[] { start, end });
+                start = mask.nextSetBit(end);
+            }
+        }
+        hiddenSpoilers = !hidden.isEmpty();
+        ArrayList<Object> blocks = new ArrayList<>();
+        int range = 0;
+        for (Object span : spans) {
+            int start = source.getSpanStart(span), end = source.getSpanEnd(span);
+            if (start < 0 || end <= start) continue;
+            while (range < hidden.size() && hidden.get(range)[1] <= start) range++;
+            if (range < hidden.size() && hidden.get(range)[0] < end) continue;
+            if (span instanceof ClickableSpan) {
+                ClickableSpan link = (ClickableSpan) span;
+                final SpannableStringBuilder bound = accessibleText;
+                spoken.setSpan(new ClickableSpan() {
+                    @Override public void onClick(View widget) {
+                        if (bound != accessibleText || host == null || message == null) return;
+                        if (!host.onLink(message, link)) host.openLink(body, message, album, link);
+                    }
+                }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (hasOptions(link) && linkOptions.size() < ChatMessageCell.MAX_LINK_OPTIONS_ACTIONS) linkOptions.add(link);
+            }
+            if (span instanceof QuoteSpan || span instanceof CodeHighlighting.Span) blocks.add(span);
+            if (body.canCopy() && copyActions.size() < ChatMessageCell.MAX_COPY_TEXT_ACTIONS
+                    && (span instanceof URLSpanMono || span instanceof CodeHighlighting.Span && ((CodeHighlighting.Span) span).code != null)) {
+                copyActions.add(span);
+            }
+        }
+        // Apply edits backwards so offsets always refer to the unwrapped post.
+        int next = hidden.size() - 1;
+        for (int i = blocks.size() - 1; i >= 0; i--) {
+            Object block = blocks.get(i);
+            int start = source.getSpanStart(block);
+            while (next >= 0 && hidden.get(next)[0] >= start) {
+                int[] bounds = hidden.get(next--);
+                spoken.replace(bounds[0], bounds[1], LocaleController.getString(R.string.Spoiler));
+            }
+            CharSequence label = LocaleController.getString(R.string.AccDescrIVBlockquote);
+            if (block instanceof CodeHighlighting.Span) {
+                String language = ((CodeHighlighting.Span) block).lng;
+                label = TextUtils.isEmpty(language) ? LocaleController.getString(R.string.AccDescrCodeBlock)
+                    : LocaleController.formatString(R.string.AccDescrCodeBlockLanguage, MessageObject.TextLayoutBlock.capitalizeLanguage(language));
+            }
+            spoken.insert(start, label + ". ");
+        }
+        while (next >= 0) {
+            int[] bounds = hidden.get(next--);
+            spoken.replace(bounds[0], bounds[1], LocaleController.getString(R.string.Spoiler));
+        }
+        accessibleText.append(spoken);
+    }
+
+    // A thumbnail can belong to a document or an audio track, not just a photo.
+    private static CharSequence mediaDescription(MessageObject item, boolean showDetails) {
+        if (item.messageOwner.media instanceof TLRPC.TL_messageMediaPaidMedia) {
+            return showDetails && !TextUtils.isEmpty(item.messageText) ? item.messageText : LocaleController.formatPluralString("Media", 1);
+        }
+        if (item.isLivePhoto()) return LocaleController.getString(R.string.AttachLivePhoto);
+        if (item.isRoundVideo()) return LocaleController.getString(R.string.AttachRound);
+        if (item.isVideo()) {
+            String label = LocaleController.getString(R.string.AttachVideo);
+            int seconds = (int) item.getDuration();
+            return seconds > 0 ? label + ", " + LocaleController.formatDuration(seconds) : label;
+        }
+        if (item.isVoice()) return LocaleController.getString(R.string.AttachAudio);
+        if (item.isMusic()) {
+            String label = LocaleController.getString(R.string.AttachMusic);
+            if (!showDetails) return label;
+            return label + ", " + LocaleController.formatString(R.string.AccDescrMusicInfo, item.getMusicAuthor(), item.getMusicTitle());
+        }
+        if (item.isGif()) return LocaleController.getString(R.string.AttachGif);
+        if (item.isAnyKindOfSticker()) return showDetails && !TextUtils.isEmpty(item.messageText)
+            ? item.messageText : LocaleController.getString(R.string.AttachSticker);
+        if (item.isPhoto()) return LocaleController.getString(R.string.AttachPhoto);
+        if (item.messageOwner.media instanceof TLRPC.TL_messageMediaDocument) {
+            String name = showDetails ? FileLoader.getDocumentFileName(item.getDocument()) : null;
+            String label = LocaleController.getString(R.string.AttachDocument);
+            if (TextUtils.isEmpty(name)) return label;
+            int dot = name.lastIndexOf('.');
+            if (dot > 0 && dot + 1 < name.length()) {
+                return LocaleController.formatString(R.string.AccDescrDocumentType, name.substring(dot + 1).toUpperCase(java.util.Locale.ROOT)) + name;
+            }
+            return label + ", " + name;
+        }
+        if (hasPicture(item)) {
+            if (showDetails && !TextUtils.isEmpty(item.messageText)) return item.messageText;
+            return LocaleController.getString(R.string.AttachPhoto);
+        }
+        return null;
+    }
+
+    private boolean appendMediaDescription() {
+        int start = accessibleText.length();
+        if (album.size() > 1) {
+            boolean photos = true;
+            for (MessageObject item : album) photos &= item.isPhoto();
+            accessibleText.append(LocaleController.formatPluralString(photos ? "Photos" : "Media", album.size()));
+            if (photos) {
+                accessibleText.append("\n");
+                return true;
+            }
+        }
+        for (MessageObject item : album) {
+            boolean details = album.size() == 1 && TextUtils.isEmpty(item.messageOwner.message) && item.messageOwner.rich_message == null;
+            CharSequence description = mediaDescription(item, details);
+            if (TextUtils.isEmpty(description)) continue;
+            if (accessibleText.length() > start) accessibleText.append(", ");
+            accessibleText.append(description.toString());
+        }
+        if (accessibleText.length() == start) return false;
+        accessibleText.append("\n");
+        return true;
+    }
+
+    private CharSequence accessiblePost() {
+        if (accessibleText != null) return accessibleText;
+        accessibleText = new SpannableStringBuilder(title.getText().toString());
+        accessibleText.append(", ").append(date.getText()).append("\n");
+        boolean described = appendMediaDescription();
+        if (translateState == NewsTranslator.STATE_TRANSLATING) {
+            accessibleText.append(LocaleController.getString(R.string.NewsTranslating)).append("\n");
+        } else if (showingTranslation) {
+            accessibleText.append(translatedFromText(translateFrom, languageName(translateFrom))).append("\n");
+        }
+        // With no caption the body can just repeat the media label.
+        boolean labelOnly = described && TextUtils.isEmpty(message.messageOwner.message)
+            && message.messageOwner.rich_message == null && !showingTranslation;
+        if (!labelOnly) {
+            CharSequence text = body.getPostText();
+            if (text instanceof Spanned) appendPostText((Spanned) text);
+            else if (!TextUtils.isEmpty(text)) accessibleText.append(text);
+            else if (!described) accessibleText.append(preview.getText().toString());
+        }
+        if (message.messageOwner.views > 0) {
+            accessibleText.append("\n").append(LocaleController.formatPluralString("AccDescrNumberOfViews", message.messageOwner.views));
+        }
+        return accessibleText;
+    }
+
     @Override
-    public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (host == null || message == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) info.setContentDescription(accessiblePost().toString());
+        else info.setText(accessiblePost());
+        info.setClickable(true);
+        info.setLongClickable(true);
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, LocaleController.getString(R.string.ShowInChat)));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrMoreOptions)));
         final boolean expanded = progress > .5f;
-        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-            expanded ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND,
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+            expanded ? AccessibilityNodeInfo.ACTION_COLLAPSE : AccessibilityNodeInfo.ACTION_EXPAND,
             LocaleController.getString(expanded ? R.string.NewsCollapsePost : R.string.NewsExpandPost)));
         if (isCut()) {
-            info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
-                R.id.acc_action_news_show_more, LocaleController.getString(R.string.ShowMore)));
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_news_show_more, LocaleController.getString(R.string.ShowMore)));
+        }
+        if (hiddenSpoilers) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_news_reveal, LocaleController.getString(R.string.AccNewsRevealSpoiler)));
+        }
+        if (translateState == NewsTranslator.STATE_ORIGINAL || showingTranslation) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_news_translation,
+                LocaleController.getString(showingTranslation ? R.string.ShowOriginalButton : R.string.NewsShowTranslation)));
+        }
+        for (int i = 0; i < linkOptions.size(); i++) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(ChatMessageCell.linkOptionsActionId(i),
+                LocaleController.formatString(R.string.AccActionLinkOptions, actionLabel(linkOptions.get(i)))));
+        }
+        for (int i = 0; i < copyActions.size(); i++) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(ChatMessageCell.copyTextActionId(i),
+                LocaleController.formatString(R.string.AccActionCopyText, actionLabel(copyActions.get(i)))));
         }
     }
 
     @Override
     public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
-        return host != null && host.onAccessibilityPostAction(this, action) || super.performAccessibilityAction(action, arguments);
+        if (host != null && message != null) {
+            if (action == R.id.acc_news_reveal && hiddenSpoilers) return body.showSpoilers();
+            if (action == R.id.acc_news_translation && (showingTranslation || translateState == NewsTranslator.STATE_ORIGINAL)) {
+                host.toggleTranslation(message);
+                return true;
+            }
+            int link = ChatMessageCell.linkOptionsActionIndex(action);
+            if (link >= 0 && link < linkOptions.size()) {
+                host.onLinkLongPress(body, message, album, linkOptions.get(link));
+                return true;
+            }
+            int copy = ChatMessageCell.copyTextActionIndex(action);
+            if (copy >= 0 && copy < copyActions.size()) return body.copyForAccessibility(copyActions.get(copy));
+            if (host.onAccessibilityPostAction(this, action)) return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 
     public void setHost(Host host) {
@@ -658,8 +906,11 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         progress = Math.max(0f, Math.min(1f, progress));
         moreProgress = Math.max(0f, Math.min(1f, moreProgress));
         if (this.progress == progress && this.moreProgress == moreProgress) return;
+        boolean changed = (this.progress > .5f) != (progress > .5f)
+            || (this.progress == 1f) != (progress == 1f) || (this.moreProgress == 1f) != (moreProgress == 1f);
         this.progress = progress;
         this.moreProgress = moreProgress;
+        if (changed) postTextChanged();
         updateVideoPlayback();
         requestLayout();
         invalidate();
@@ -786,7 +1037,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             duration.setVisibility(i < mediaCount && !TextUtils.isEmpty(duration.getText()) ? VISIBLE : GONE);
         }
         bindGallery();
-        setContentDescription(name + ", " + date.getText() + ", " + preview.getText());
+        resetAccessibleText();
         if (host != null) {
             progress = Math.max(0f, Math.min(1f, host.getExpandProgress(message)));
             moreProgress = Math.max(0f, Math.min(1f, host.getShowMoreProgress(message)));
@@ -1031,6 +1282,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         final boolean tagWasShown = translateTag.getVisibility() == VISIBLE;
         if (textChanged) bindText();
         bindTranslateLabels();
+        postTextChanged();
         lineAppearing = animated && !lineWasShown && translateLine.getVisibility() == VISIBLE;
         tagAppearing = animated && !tagWasShown && translateTag.getVisibility() == VISIBLE;
         if (!animated) {
@@ -1284,6 +1536,15 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
                 @Override
                 public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(view, info);
+                    int index = (int) view.getTag();
+                    if (videosPlaying && index >= 0 && index < media.size() && media.get(index).isVideo()) {
+                        org.telegram.ui.Components.AnimatedFileDrawable animation = image.getImageReceiver().getAnimation();
+                        if (animation != null && animation.isRunning() && animation.getDurationMs() > 0) {
+                            int remaining = Math.max(0, (int) ((animation.getDurationMs() - animation.getCurrentProgressMs()) / 1000));
+                            info.setContentDescription(view.getContentDescription() + ", " + LocaleController.getString(R.string.SoundMuted)
+                                + ", " + LocaleController.formatString(R.string.AccDescrMsgTimeLeft, AndroidUtilities.formatShortDuration(remaining)));
+                        }
+                    }
                     info.setClassName(android.widget.Button.class.getName());
                     info.setClickable(true);
                     info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
@@ -1300,6 +1561,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             galleryImages.add(image);
             strip.addView(image);
             TextView duration = durationLabel(getContext());
+            duration.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             duration.setTag(galleryDurations.size());
             galleryDurations.add(duration);
             strip.addView(duration);
@@ -1313,8 +1575,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             String text = visible ? videoDuration(media.get(i)) : null;
             ((DurationLabel) duration).reset();
             image.setContentDescription(visible
-                ? LocaleController.getString(media.get(i).isVideo() ? R.string.AttachVideo : R.string.AttachPhoto)
-                    + ", " + (i + 1) + "/" + media.size() + (TextUtils.isEmpty(text) ? "" : ", " + text)
+                ? mediaDescription(media.get(i), false) + ", " + (i + 1) + "/" + media.size()
                 : null);
             duration.setText(text);
             duration.setVisibility(TextUtils.isEmpty(text) ? GONE : VISIBLE);
@@ -1884,6 +2145,8 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         int galleryTop = galleryTop(bodyClip.getMeasuredHeight() + moreHeight);
         gallery.layout(0, galleryTop, width, galleryTop + gallery.getMeasuredHeight());
         boolean galleryVisible = p > 0 && !media.isEmpty();
+        gallery.setImportantForAccessibility(galleryVisible && progress >= 1f
+            ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         gallery.setVisibility(galleryVisible ? VISIBLE : INVISIBLE);
         // Back in compact the thumbnails keep the gallery's pictures: reloading the small ones would flash a blur.
         if (galleryVisible) loadGallery();
