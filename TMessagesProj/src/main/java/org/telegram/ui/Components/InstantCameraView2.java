@@ -30,6 +30,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -37,6 +38,7 @@ import android.view.FrameMetrics;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.KeyEvent;
 import android.view.TextureView;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -44,6 +46,8 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.AnimationUtils;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
@@ -350,6 +354,48 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(island, island));
         buttonsLayout.addView(switchCameraButton, LayoutHelper.createLinear(island, island, ROW_GAP - 6, 0, 0, 0));
         ScaleStateListAnimator.apply(flashButton, .08f, 1.4f);
+        flashButton.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                final boolean on = stateInfo != null && stateInfo.isFlashEnabled();
+                info.setClassName("android.widget.ToggleButton");
+                info.setContentDescription(LocaleController.getString(on ? R.string.AccDescrCameraFlashOn : R.string.AccDescrCameraFlashOff));
+                info.setCheckable(true);
+                info.setChecked(on);
+                // The visual long press assumes a subsequent finger move/up. Expose actual intensity adjustments instead.
+                info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
+                info.setLongClickable(false);
+                if (canAdjustFlashForAccessibility()) {
+                    info.setContentDescription(LocaleController.getString(R.string.AccDescrCameraFlashOn) + ", " +
+                            LocaleController.formatString(R.string.AccDescrRoundVideoFlashLevel, Math.round(flashLevel * 100)));
+                    if (flashLevel < .999f) {
+                        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_round_video_flash_increase,
+                                LocaleController.getString(R.string.AccDescrRoundVideoFlashIncrease)));
+                    }
+                    if (flashLevel > .101f) {
+                        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_round_video_flash_decrease,
+                                LocaleController.getString(R.string.AccDescrRoundVideoFlashDecrease)));
+                    }
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle arguments) {
+                if (action == R.id.acc_action_round_video_flash_increase) return adjustFlashForAccessibility(true);
+                if (action == R.id.acc_action_round_video_flash_decrease) return adjustFlashForAccessibility(false);
+                if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK) return false;
+                return super.performAccessibilityAction(host, action, arguments);
+            }
+        });
+        flashButton.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_PLUS || keyCode == KeyEvent.KEYCODE_EQUALS) {
+                return adjustFlashForAccessibility(true);
+            }
+            if (keyCode == KeyEvent.KEYCODE_MINUS) return adjustFlashForAccessibility(false);
+            return false;
+        });
         ScaleStateListAnimator.apply(switchCameraButton, .08f, 1.4f);
         // dual: the other camera as a circle in the corner; dimmed and inert until both cameras run
         dualIcon = new VideoMessageDualIcon();
@@ -364,7 +410,51 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         };
         dualButton.setScaleType(ImageView.ScaleType.CENTER);
         dualButton.setImageDrawable(dualIcon);
-        dualButton.setContentDescription("Dual camera");
+        dualButton.setContentDescription(LocaleController.getString(R.string.AccDescrDualCameraOff));
+        dualButton.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.ToggleButton");
+                info.setCheckable(true);
+                info.setChecked(dualOn);
+                info.setContentDescription(LocaleController.getString(dualOn ? R.string.AccDescrDualCameraOn : R.string.AccDescrDualCameraOff));
+                if (canAdjustPipForAccessibility()) {
+                    info.setContentDescription(LocaleController.getString(R.string.AccDescrDualCameraOn) + ", " + pipCornerName(pipCorner));
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.acc_action_round_video_swap,
+                            LocaleController.getString(R.string.AccDescrRoundVideoSwap)));
+                    for (int corner = 0; corner < 4; corner++) {
+                        if (corner != pipCorner) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(pipCornerAction(corner),
+                                LocaleController.formatString(R.string.AccDescrRoundVideoMovePip, pipCornerName(corner))));
+                    }
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle arguments) {
+                if (canAdjustPipForAccessibility()) {
+                    if (action == R.id.acc_action_round_video_swap) {
+                        startSwap();
+                        host.announceForAccessibility(LocaleController.getString(R.string.AccDescrRoundVideoSwapped));
+                        host.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+                        return true;
+                    }
+                    for (int corner = 0; corner < 4; corner++) {
+                        if (action == pipCornerAction(corner)) {
+                            if (pipCorner == corner) return false;
+                            pipCorner = corner;
+                            pipDragging = pipDown = false;
+                            pipVX = pipVY = 0f;
+                            if (dualIcon != null) dualIcon.setCorner(corner);
+                            startPipLoop();
+                            host.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+                            return true;
+                        }
+                    }
+                }
+                return super.performAccessibilityAction(host, action, arguments);
+            }
+        });
         setDualEnabled(false, false);
         dualButton.setOnClickListener(v -> toggleDual());
         buttonsLayout.addView(dualButton, LayoutHelper.createLinear(island, island, ROW_GAP - 6, 0, 0, 0));
@@ -689,6 +779,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         placeRow();
         rowShown = true;
         sentHidden = false;
+        updateRoundCameraAccessibility();
         for (int i = 0; i < buttonsLayout.getChildCount(); i++) {
             View child = buttonsLayout.getChildAt(i);
             child.animate().cancel();
@@ -843,6 +934,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         // (the finishing state would re-show the row, the shape island with it)
         sentHidden = true;
         rowShown = false;
+        updateRoundCameraAccessibility();
         zoomDial.setShown(false);
         buttonsLayout.animate().cancel();
         for (int i = 0; i < buttonsLayout.getChildCount(); i++) {
@@ -1198,6 +1290,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         dualButton.setVisibility(plainRound || isDualRuledOut() ? GONE : VISIBLE);
         dualButton.setEnabled(enabled);
         dualButton.setClickable(enabled);
+        updateRoundCameraAccessibility();
         dualButton.animate().cancel();
         final boolean shown = rowShown && lockGateK > 0f;
         final float to = (enabled ? 1f : DUAL_DISABLED_ALPHA) * (shown ? 1f : 0f), sc = shown ? 1f : 0.6f;
@@ -1251,10 +1344,37 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (!dualOn && dualSwapped) startSwap(); // tucked away: the main camera is the main picture again
         syncShapeCut();
         if (dualIcon != null) dualIcon.setActive(dualOn);
+        updateRoundCameraAccessibility();
+        dualButton.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
         try {
             dualButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         } catch (Exception ignore) {}
         startPipLoop();
+    }
+
+    private boolean canAdjustPipForAccessibility() {
+        return dualOn && dualButton.isEnabled() && rowShown && lockGateK > 0f && session != null &&
+                stateInfo != null && stateInfo.canControlCamera() && !cameraFlipInProgress;
+    }
+
+    private static String pipCornerName(int corner) {
+        final int id;
+        switch (corner) {
+            case 1: id = R.string.AccDescrRoundVideoBottomRight; break;
+            case 2: id = R.string.AccDescrRoundVideoBottomLeft; break;
+            case 3: id = R.string.AccDescrRoundVideoTopLeft; break;
+            default: id = R.string.AccDescrRoundVideoTopRight; break;
+        }
+        return LocaleController.getString(id);
+    }
+
+    private static int pipCornerAction(int corner) {
+        switch (corner) {
+            case 1: return R.id.acc_action_round_video_bottom_right;
+            case 2: return R.id.acc_action_round_video_bottom_left;
+            case 3: return R.id.acc_action_round_video_top_left;
+            default: return R.id.acc_action_round_video_top_right;
+        }
     }
 
     private void startPipLoop() {
@@ -2030,6 +2150,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (sentHidden) return; // sent: they stay gone through the flight
         if (show == rowShown) return;
         rowShown = show;
+        updateRoundCameraAccessibility();
         if (!show) zoomDial.setShown(false);
         animateArcFade(show);
         if (!show && lastBitmap != null && !lastBitmap.isRecycled()) {
@@ -2072,6 +2193,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         final float to = on ? 1f : 0f;
         if (lockGateK == to) return;
         lockGateK = to;
+        updateRoundCameraAccessibility();
         if (!rowShown) return;
         final int n = buttonsLayout.getChildCount();
         for (int i = 0; i < n; i++) {
@@ -2564,6 +2686,24 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         flashTintAnimator.start();
     }
 
+    private boolean canAdjustFlashForAccessibility() {
+        return flashButton.isEnabled() && rowShown && lockGateK > 0f && stateInfo != null &&
+                stateInfo.isFlashEnabled() && capabilities != null &&
+                capabilities.getFlashType() == RoundVideoSession.FlashType.SCREEN;
+    }
+
+    private boolean adjustFlashForAccessibility(boolean increase) {
+        if (!canAdjustFlashForAccessibility()) return false;
+        final float next = Utilities.clamp(flashLevel + (increase ? .1f : -.1f), 1f, .1f);
+        if (Math.abs(next - flashLevel) < .001f) return false;
+        flashLevel = next;
+        applyScreenBrightness(next);
+        MessagesController.getGlobalMainSettings().edit().putFloat("vm_flash_level", flashLevel).apply();
+        flashButton.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+        if (flashLevelView != null) flashLevelView.invalidate();
+        return true;
+    }
+
     private boolean startFlashLevel() {
         if (session == null || stateInfo == null || !stateInfo.canControlCamera() || capabilities == null
                 || capabilities.getFlashType() == RoundVideoSession.FlashType.NONE) return false;
@@ -2714,6 +2854,20 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (flashButton.getDrawable() != flashGlyph) flashButton.setImageDrawable(flashGlyph);
     }
 
+    private void updateRoundCameraAccessibility() {
+        final boolean rowAvailable = rowShown && !sentHidden && lockGateK > 0f;
+        if (buttonsLayout != null) {
+            buttonsLayout.setImportantForAccessibility(rowAvailable ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        if (shapeIsland != null) {
+            shapeIsland.setImportantForAccessibility(rowAvailable && !plainRound ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        if (zoomDial != null) {
+            zoomDial.setAccessibilityControlsEnabled(rowAvailable && !dualOn && session != null && stateInfo != null
+                    && stateInfo.canControlCamera() && !cameraFlipInProgress);
+        }
+    }
+
     private void updateButtons() {
         boolean cameraControls = stateInfo != null
                 && stateInfo.canControlCamera()
@@ -2723,6 +2877,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 && capabilities != null
                 && capabilities.getFlashType() != RoundVideoSession.FlashType.NONE);
         updateFlashIcon();
+        updateRoundCameraAccessibility();
     }
 
     private void togglePreviewMuted() {
@@ -2766,6 +2921,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             pinchStartDistance = pointerDistance(event, 0, 1);
             pinchZoomActive = pinchStartDistance > 0f;
             zoomProgress = 0f;
+            zoomRatioShown = 1f;
+            zoomDial.setRatio(1f);
             return true;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE && pinchZoomActive) {
@@ -2789,7 +2946,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                             1f
                     );
             session.setZoom(zoomProgress);
-            if (!dualOn) zoomDial.holdDial(1f + zoomProgress * (Math.max(1.01f, maximumZoomRatio) - 1f));
+            zoomRatioShown = 1f + zoomProgress * (Math.max(1.01f, maximumZoomRatio) - 1f);
+            if (!dualOn) zoomDial.holdDial(zoomRatioShown);
             return true;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_UP && pinchZoomActive) {
@@ -2831,6 +2989,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         zoomResetAnimator.addUpdateListener(animation -> {
             zoomProgress = (float) animation.getAnimatedValue();
             if (session != null) session.setZoom(zoomProgress);
+            if (capabilities != null) {
+                zoomRatioShown = 1f + zoomProgress * (Math.max(1.01f, Math.min(10f, capabilities.getMaximumZoomRatio())) - 1f);
+                zoomDial.setRatio(zoomRatioShown);
+            }
         });
         zoomResetAnimator.start();
     }

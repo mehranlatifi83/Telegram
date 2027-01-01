@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AccDescrRoundVideoZoom">Video message zoom: %1$s</string>
+    <string name="AccDescrRoundVideoFlashLevel">Flash intensity: %1$d%%</string>
+    <string name="AccDescrRoundVideoFlashIncrease">Increase flash intensity</string>
+    <string name="AccDescrRoundVideoFlashDecrease">Decrease flash intensity</string>
+    <string name="AccDescrRoundVideoSwap">Swap cameras</string>
+    <string name="AccDescrRoundVideoSwapped">Cameras swapped</string>
+    <string name="AccDescrRoundVideoMovePip">Move second camera to %1$s</string>
+    <string name="AccDescrRoundVideoTopRight">Top right</string>
+    <string name="AccDescrRoundVideoBottomRight">Bottom right</string>
+    <string name="AccDescrRoundVideoBottomLeft">Bottom left</string>
+    <string name="AccDescrRoundVideoTopLeft">Top left</string>
+    <item type="id" name="acc_action_round_video_flash_increase" />
+    <item type="id" name="acc_action_round_video_flash_decrease" />
+    <item type="id" name="acc_action_round_video_swap" />
+    <item type="id" name="acc_action_round_video_top_right" />
+    <item type="id" name="acc_action_round_video_bottom_right" />
+    <item type="id" name="acc_action_round_video_bottom_left" />
+    <item type="id" name="acc_action_round_video_top_left" />
+</resources>
