@@ -22535,8 +22535,30 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         canvas.restore();
     }
 
+    boolean hasTranscriptionPreviewButton() {
+        return transcriptionPreview && captionLayout != null && !transcriptionPreviewRect.isEmpty()
+                && currentMessageObject != null && currentMessageObject.messageOwner != null
+                && !currentMessageObject.messageOwner.voiceTranscriptionExpanded && !checkBoxVisible && !textIsSelectionMode();
+    }
+
+    boolean getTranscriptionPreviewBounds(Rect bounds) {
+        if (!hasTranscriptionPreviewButton()) return false;
+        transcriptionPreviewRect.roundOut(bounds);
+        return !bounds.isEmpty();
+    }
+
+    boolean expandTranscriptionPreview() {
+        if (!hasTranscriptionPreviewButton()) return false;
+        final MessageObject mo = currentMessageObject;
+        mo.messageOwner.voiceTranscriptionExpanded = true;
+        org.telegram.messenger.MessagesStorage.getInstance(currentAccount).updateMessageVoiceTranscriptionOpen(mo.getDialogId(), mo.getId(), mo.messageOwner);
+        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, mo, null, null, (Boolean) true, (Boolean) true);
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        return true;
+    }
+
     private boolean checkTranscriptionPreviewMotionEvent(MotionEvent event) {
-        if (!transcriptionPreview || captionLayout == null || transcriptionPreviewRect.isEmpty() || currentMessageObject == null || checkBoxVisible || textIsSelectionMode()) {
+        if (!hasTranscriptionPreviewButton()) {
             if (transcriptionPreviewPressed) {
                 transcriptionPreviewPressed = false;
                 transcriptionPreviewBounce.setPressed(false);
@@ -22562,12 +22584,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         transcriptionPreviewPressed = false;
         transcriptionPreviewBounce.setPressed(false);
         if (event.getAction() == MotionEvent.ACTION_UP && inside) {
-            final MessageObject mo = currentMessageObject;
-            if (mo.messageOwner != null) {
-                mo.messageOwner.voiceTranscriptionExpanded = true;
-                org.telegram.messenger.MessagesStorage.getInstance(currentAccount).updateMessageVoiceTranscriptionOpen(mo.getDialogId(), mo.getId(), mo.messageOwner);
-                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, mo, null, null, (Boolean) true, (Boolean) true);
-            }
+            expandTranscriptionPreview();
         }
         return true;
     }
@@ -22578,7 +22595,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private float lastVoiceHeaderShift;
 
     /** How far the player row is moved down to stay under the chat's top edge (-childPosition2, as the summarize button's). */
-    private float getVoiceHeaderShift() {
+    float getVoiceHeaderShift() {
         final MessageObject mo = currentMessageObject;
         if (mo == null || documentAttachType != DOCUMENT_ATTACH_TYPE_AUDIO || captionLayout == null || captionAbove || currentMessagesGroup != null || !mo.isVoiceTranscriptionOpen()) {
             return 0;
