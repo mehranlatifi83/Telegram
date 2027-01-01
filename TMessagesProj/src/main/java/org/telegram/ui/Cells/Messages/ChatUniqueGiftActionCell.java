@@ -1,6 +1,10 @@
 package org.telegram.ui.Cells.Messages;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -46,5 +50,31 @@ public class ChatUniqueGiftActionCell extends ChatCardActionCell {
 
     public boolean hasStarGiftLayout() {
         return card != null && starGiftLayout != null && starGiftLayout.has();
+    }
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!hasStarGiftLayout()) return;
+        final CharSequence details = starGiftLayout.getAccessibilityDetails();
+        if (!TextUtils.isEmpty(details)) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                final CharSequence base = info.getContentDescription();
+                info.setContentDescription(TextUtils.isEmpty(base) ? details : TextUtils.concat(base, "\n", details));
+            } else {
+                final CharSequence base = info.getText();
+                info.setText(TextUtils.isEmpty(base) ? details : TextUtils.concat(base, "\n", details));
+            }
+        }
+        info.setClickable(true);
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, starGiftLayout.getAccessibilityButtonLabel()));
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && hasStarGiftLayout()) {
+            starGiftLayout.performAccessibilityClick();
+            return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 }

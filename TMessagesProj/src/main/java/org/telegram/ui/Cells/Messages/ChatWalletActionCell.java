@@ -3,6 +3,9 @@ package org.telegram.ui.Cells.Messages;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Canvas;
 import android.text.TextUtils;
 import android.view.MotionEvent;
@@ -283,5 +286,31 @@ public class ChatWalletActionCell extends ChatCardActionCell {
         } else {
             WalletActivity.openTransactionSheet(getContext(), getCurrentAccount(), transaction, null, null, null, openWallet, getResourcesProvider());
         }
+    }
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!hasWalletActionLayout()) return;
+        final CharSequence details = walletActionLayout.getAccessibilityDetails();
+        if (!TextUtils.isEmpty(details)) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                final CharSequence base = info.getContentDescription();
+                info.setContentDescription(TextUtils.isEmpty(base) ? details : TextUtils.concat(base, "\n", details));
+            } else {
+                final CharSequence base = info.getText();
+                info.setText(TextUtils.isEmpty(base) ? details : TextUtils.concat(base, "\n", details));
+            }
+        }
+        info.setClickable(true);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && hasWalletActionLayout()) {
+            openGramTransaction();
+            return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 }

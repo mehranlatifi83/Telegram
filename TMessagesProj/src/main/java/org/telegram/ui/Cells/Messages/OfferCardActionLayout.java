@@ -689,4 +689,32 @@ class OfferCardActionLayout extends ButtonCardActionLayout {
             }
         }
     }
+    boolean hasOnchainOfferForAccessibility() {
+        return onchainOffer != null && currentMessageObject != null;
+    }
+
+    CharSequence getOnchainAccessibilityDetails() {
+        return hasOnchainOfferForAccessibility() ?
+            onchainOfferText(OnchainGiftOffers.cardText(onchainOffer), onchainOffer) : null;
+    }
+
+    boolean canClickOnchainForAccessibility() {
+        return hasOnchainOfferForAccessibility() && onchainOfferPending &&
+            OnchainGiftOffers.hasAction(currentAccount, onchainOffer) &&
+            giftPremiumButtonLayout != null && !isButtonBusy() && !onchainOfferSent();
+    }
+
+    boolean isOnchainBusyForAccessibility() {
+        return isButtonBusy() || onchainOfferSent();
+    }
+
+    CharSequence getOnchainAccessibilityButtonLabel() {
+        return getString(onchainOffer.buyer ? R.string.GiftOnchainOfferWithdraw : R.string.GiftOnchainOfferReview);
+    }
+
+    boolean performOnchainAccessibilityClick() {
+        if (!canClickOnchainForAccessibility()) return false;
+        onButtonClick(currentMessageObject, cell.getDelegate());
+        return true;
+    }
 }
