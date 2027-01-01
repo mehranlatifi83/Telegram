@@ -1590,10 +1590,38 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
     // MARK: [NEWS-VIDEO] playing videos, as a chat's
 
     /** A gallery picture; a video that doesn't play in place wears the chat's play button (it opens the viewer). */
-    private static class GalleryImage extends BackupImageView {
+    private static class GalleryImage extends BackupImageView implements org.telegram.ui.Components.ChatAutoplayCaptions.AccessibilityTarget {
         private boolean video;
         private int account;
         private MessageObject autoplayMessage;
+        private boolean autoplayCaptionAccessibilityVisible;
+        private int previousCaptionAccessibilityImportance;
+
+        @Override
+        public void onAutoplayCaptionAccessibilityChanged(String text, boolean visible) {
+            if (autoplayCaptionAccessibilityVisible != visible) {
+                autoplayCaptionAccessibilityVisible = visible;
+                if (visible) {
+                    previousCaptionAccessibilityImportance = getImportantForAccessibility();
+                    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+                } else {
+                    setImportantForAccessibility(previousCaptionAccessibilityImportance);
+                }
+                if (isAttachedToWindow()) sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            } else if (visible && isAttachedToWindow() && isAccessibilityFocused() && !TextUtils.isEmpty(text)) {
+                announceForAccessibility(text);
+            }
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            final String captions = org.telegram.ui.Components.ChatAutoplayCaptions.getAccessibilityLabel(this, autoplayMessage);
+            if (captions != null) {
+                final CharSequence original = info.getContentDescription();
+                info.setContentDescription(TextUtils.isEmpty(original) ? captions : original + ", " + captions);
+            }
+        }
         // [NEWS-MORPH] 0 hides the button, 1 draws it whole: a thumbnail grows it on its way into the gallery.
         private float playProgress = 1f;
         private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1616,10 +1644,8 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         void setAutoplayMessage(int account, MessageObject message) {
             this.account = account;
             if (this.autoplayMessage != message) {
+                org.telegram.ui.Components.ChatAutoplayCaptions.unbind(this);
                 this.autoplayMessage = message;
-                if (message == null) {
-                    org.telegram.ui.Components.ChatAutoplayCaptions.unbind(this);
-                }
             }
         }
 

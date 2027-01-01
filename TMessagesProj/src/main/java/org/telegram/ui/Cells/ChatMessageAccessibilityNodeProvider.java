@@ -74,6 +74,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
     public static final int POLL_HINT = 495;
     public static final int FORWARD = 494;
     public static final int TRANSCRIBE = 493;
+    public static final int AUTOPLAY_CAPTION = 485;
     public static final int TRANSCRIPT_PREVIEW = 486;
     public static final int CONTACT = 492;
     public static final int CONTACT_VIEW = 491;
@@ -669,6 +670,11 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
             if (cell.hasTranscriptionPreviewButton()) {
                 info.addChild(cell, TRANSCRIPT_PREVIEW);
                 cell.reportedVirtualViewIds.add(TRANSCRIPT_PREVIEW);
+            }
+
+            if (org.telegram.ui.Components.ChatAutoplayCaptions.getAccessibilityLabel(cell, cell.currentMessageObject) != null) {
+                info.addChild(cell, AUTOPLAY_CAPTION);
+                cell.reportedVirtualViewIds.add(AUTOPLAY_CAPTION);
             }
 
             int i;
@@ -1381,6 +1387,20 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 rect.offset(pos[0], pos[1]);
                 info.setBoundsInScreen(rect);
                 info.setClickable(true);
+            } else if (virtualViewId == AUTOPLAY_CAPTION) {
+                final String label = org.telegram.ui.Components.ChatAutoplayCaptions.getAccessibilityLabel(cell, cell.currentMessageObject);
+                if (label == null || !org.telegram.ui.Components.ChatAutoplayCaptions.getAccessibilityBounds(cell, cell.currentMessageObject, rect)) {
+                    cell.accessibilityVirtualViewBounds.remove(virtualViewId);
+                    return null;
+                }
+                info.setClassName("android.widget.TextView");
+                info.setEnabled(true);
+                info.setText(label);
+                info.setBoundsInParent(rect);
+                cell.accessibilityVirtualViewBounds.put(virtualViewId, new Rect(rect));
+                rect.offset(pos[0], pos[1]);
+                info.setBoundsInScreen(rect);
+                info.setClickable(false);
             } else if (virtualViewId == TRANSCRIBE) {
                 info.setClassName("android.widget.Button");
                 info.setEnabled(true);
@@ -1420,6 +1440,12 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
 
     @Override
     public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+            cell.setAutoplayCaptionAccessibilityFocused(virtualViewId == AUTOPLAY_CAPTION &&
+                    org.telegram.ui.Components.ChatAutoplayCaptions.getAccessibilityLabel(cell, cell.currentMessageObject) != null);
+        } else if (virtualViewId == AUTOPLAY_CAPTION && action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS) {
+            cell.setAutoplayCaptionAccessibilityFocused(false);
+        }
         // a block that is web content (a widget) is gone through as a screen reader goes through a web page:
         // to the next or previous heading, link, control and the like, among the block's own elements
         if (virtualViewId >= RICH_MEDIA_START && (action == AccessibilityNodeInfo.ACTION_NEXT_HTML_ELEMENT || action == AccessibilityNodeInfo.ACTION_PREVIOUS_HTML_ELEMENT)) {
