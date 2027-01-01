@@ -878,6 +878,7 @@ public class PhotoAttachPhotoCell extends FrameLayout implements GridZoomCell {
     }
 
     public void setOnCheckClickListener(OnClickListener onCheckClickListener) {
+        checkFrame.setContentDescription(getString(R.string.Select));
         checkFrame.setOnClickListener(onCheckClickListener);
     }
 
