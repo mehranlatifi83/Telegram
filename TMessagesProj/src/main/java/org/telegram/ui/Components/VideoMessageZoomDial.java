@@ -8,12 +8,19 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.os.Build;
+import android.os.Bundle;
 import android.text.TextPaint;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.utils.roundvideo.RoundVideoShapes;
 
 import java.util.ArrayList;
@@ -47,7 +54,7 @@ public class VideoMessageZoomDial extends View {
     private float maxRatio = 1f;
     private float ratio = 1f;          // shown value
     private float shownK, dialK;       // the lenses row in; the dial (scale) in
-    private boolean shown, dialing;
+    private boolean shown, dialing, accessibilityControlsEnabled;
     private long lastMs, lastTouchMs;
     private float downX, downY, downRatio, lastTickLog = Float.NaN;
     private boolean down, moved;
@@ -65,6 +72,7 @@ public class VideoMessageZoomDial extends View {
         label.setTextAlign(Paint.Align.CENTER);
         tick.setStrokeCap(Paint.Cap.ROUND);
         disc.setColor(0x6B000000);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
     private float[] shape;
@@ -102,7 +110,80 @@ public class VideoMessageZoomDial extends View {
         maxRatio = Math.max(1f, max);
         lenses.clear();
         for (float l = 1f; l <= maxRatio + 0.01f; l *= 2f) lenses.add(l);
+        updateAccessibilityImportance();
         invalidate();
+    }
+
+    public void setAccessibilityControlsEnabled(boolean enabled) {
+        accessibilityControlsEnabled = enabled;
+        updateAccessibilityImportance();
+    }
+
+    private boolean canAdjustForAccessibility() {
+        return accessibilityControlsEnabled && maxRatio > 1.01f && listener != null;
+    }
+
+    private void updateAccessibilityImportance() {
+        final boolean available = canAdjustForAccessibility();
+        final int importance = available ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO;
+        if (getImportantForAccessibility() != importance) {
+            setImportantForAccessibility(importance);
+            setFocusable(available);
+        }
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName("android.widget.SeekBar");
+        info.setContentDescription(LocaleController.formatString(R.string.AccDescrRoundVideoZoom, format(ratio)));
+        info.setEnabled(canAdjustForAccessibility());
+        if (!canAdjustForAccessibility()) return;
+        info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
+                1f, maxRatio, Math.max(1f, Math.min(maxRatio, ratio))));
+        info.setScrollable(true);
+        if (ratio < maxRatio - .001f) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+        if (ratio > 1.001f) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+        }
+    }
+
+    private boolean accessibilityZoom(float value) {
+        if (!canAdjustForAccessibility() || Float.isNaN(value) || Float.isInfinite(value)) return false;
+        final float next = Math.max(1f, Math.min(maxRatio, value));
+        if (Math.abs(next - ratio) < .001f) return false;
+        ratio = next;
+        listener.onZoom(next);
+        setShown(true);
+        invalidate();
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+        return true;
+    }
+
+    private boolean adjustZoom(boolean increase) {
+        return accessibilityZoom((float) (ratio * Math.pow(2, increase ? .1 : -.1)));
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return adjustZoom(true);
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return adjustZoom(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()) {
+            return arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
+                    && accessibilityZoom(arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
+        }
+        return super.performAccessibilityAction(action, arguments);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (adjustZoom(true)) return true;
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (adjustZoom(false)) return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     public void setRatio(float r) {
