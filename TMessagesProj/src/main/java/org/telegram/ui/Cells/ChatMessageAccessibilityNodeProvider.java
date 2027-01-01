@@ -74,6 +74,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
     public static final int POLL_HINT = 495;
     public static final int FORWARD = 494;
     public static final int TRANSCRIBE = 493;
+    public static final int TRANSCRIPT_PREVIEW = 486;
     public static final int CONTACT = 492;
     public static final int CONTACT_VIEW = 491;
     public static final int CONTACT_ADD = 490;
@@ -663,6 +664,11 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
             if (cell.useTranscribeButton && cell.transcribeButton != null) {
                 info.addChild(cell, TRANSCRIBE);
                 cell.reportedVirtualViewIds.add(TRANSCRIBE);
+            }
+
+            if (cell.hasTranscriptionPreviewButton()) {
+                info.addChild(cell, TRANSCRIPT_PREVIEW);
+                cell.reportedVirtualViewIds.add(TRANSCRIPT_PREVIEW);
             }
 
             int i;
@@ -1361,6 +1367,20 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 rect.offset(pos[0], pos[1]);
                 info.setBoundsInScreen(rect);
                 info.setClickable(true);
+            } else if (virtualViewId == TRANSCRIPT_PREVIEW) {
+                if (!cell.getTranscriptionPreviewBounds(rect)) {
+                    cell.accessibilityVirtualViewBounds.remove(virtualViewId);
+                    return null;
+                }
+                info.setClassName("android.widget.Button");
+                info.setEnabled(true);
+                info.setText(getString(R.string.VoiceTranscriptShow));
+                info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+                info.setBoundsInParent(rect);
+                cell.accessibilityVirtualViewBounds.put(virtualViewId, new Rect(rect));
+                rect.offset(pos[0], pos[1]);
+                info.setBoundsInScreen(rect);
+                info.setClickable(true);
             } else if (virtualViewId == TRANSCRIBE) {
                 info.setClassName("android.widget.Button");
                 info.setEnabled(true);
@@ -1368,8 +1388,10 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
                 if (cell.transcribeButton != null) {
                     rect.set((int) cell.ensureAudio().transcribeX, (int) cell.ensureAudio().transcribeY, (int) (cell.ensureAudio().transcribeX + cell.transcribeButton.width()), (int) (cell.ensureAudio().transcribeY + cell.transcribeButton.height()));
+                    rect.offset(0, Math.round(cell.getVoiceHeaderShift()));
                 }
                 info.setBoundsInParent(rect);
+                cell.accessibilityVirtualViewBounds.put(virtualViewId, new Rect(rect));
                 rect.offset(pos[0], pos[1]);
                 info.setBoundsInScreen(rect);
                 info.setClickable(true);
@@ -1560,6 +1582,8 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                             cell.delegate.didPressCommentButton(cell);
                         }
                     }
+                } else if (virtualViewId == TRANSCRIPT_PREVIEW) {
+                    return cell.expandTranscriptionPreview();
                 } else if (virtualViewId == TRANSCRIBE && cell.transcribeButton != null) {
                     cell.transcribeButton.onTap();
                 }
