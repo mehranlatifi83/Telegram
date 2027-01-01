@@ -925,6 +925,19 @@ public class BotPreviewsEditContainer extends FrameLayout implements Theme.Color
                 }
             };
             this.listView.setAdapter(adapter);
+            listView.setAccessibilityReorder(new RecyclerListView.AccessibilityReorder() {
+                @Override
+                public boolean canMove(int position) {
+                    return isActionModeShowed() && listView.getAdapter() == adapter && adapter.canReorder(position);
+                }
+
+                @Override
+                public boolean move(int from, int to) {
+                    if (!adapter.swapElements(from, to)) return false;
+                    adapter.reorderDone();
+                    return true;
+                }
+            });
 
             this.progressView = new FlickerLoadingView(context) {
 
