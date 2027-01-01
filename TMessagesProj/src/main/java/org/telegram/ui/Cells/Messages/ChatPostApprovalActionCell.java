@@ -3,6 +3,9 @@ package org.telegram.ui.Cells.Messages;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.os.Build;
+import android.text.TextUtils;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.text.Layout;
@@ -113,5 +116,17 @@ public class ChatPostApprovalActionCell extends ChatActionCell {
         canvas.translate((getLayoutWidth() - titleLayout.getWidth()) / 2, getTextY() - titleHeight);
         titleLayout.draw(canvas);
         canvas.restore();
+    }
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (titleLayout == null) return;
+        final boolean legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.N;
+        final CharSequence base = legacy ? info.getContentDescription() : info.getText();
+        final CharSequence title = titleLayout.getText();
+        if (!TextUtils.isEmpty(base) && base.toString().contains(title.toString())) return;
+        final CharSequence full = TextUtils.isEmpty(base) ? title : TextUtils.concat(title, "\n", base);
+        if (legacy) info.setContentDescription(full);
+        else info.setText(full);
     }
 }

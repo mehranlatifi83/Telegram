@@ -1,4 +1,6 @@
 package org.telegram.ui.Cells.Messages;
+import android.text.TextUtils;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -1147,6 +1149,49 @@ abstract class ButtonCardActionLayout implements ActionCardLayout {
                 return true;
             }
         }
+        return false;
+    }
+    private boolean isOnchainCardForAccessibility() {
+        return currentMessageObject != null && currentMessageObject.messageOwner != null &&
+            currentMessageObject.messageOwner.action instanceof TLGen_MessageAction_messageActionStarGiftOnchainOffer;
+    }
+
+    private static void appendAccessibilityPart(StringBuilder result, CharSequence base, CharSequence part) {
+        if (TextUtils.isEmpty(part) || (base != null && base.toString().contains(part.toString())) ||
+            result.toString().contains(part.toString())) return;
+        if (result.length() > 0) result.append("\n");
+        result.append(part);
+    }
+
+    CharSequence getCardAccessibilityDetails(CharSequence base) {
+        // Onchain offers expose their live status and details in their own cell.
+        if (isOnchainCardForAccessibility()) return null;
+        final StringBuilder result = new StringBuilder();
+        if (giftPremiumTitleLayout != null) appendAccessibilityPart(result, base, giftPremiumTitleLayout.getText());
+        if (giftPremiumReleasedText != null) appendAccessibilityPart(result, base, giftPremiumReleasedText.getText());
+        if (giftPremiumSubtitleLayout != null) appendAccessibilityPart(result, base, giftPremiumSubtitleLayout.getText());
+        if (giftPremiumText != null && giftPremiumText.layout != null) {
+            final CharSequence text = giftPremiumText.spoilers != null && !giftPremiumText.spoilers.isEmpty() ?
+                getString(R.string.Spoiler) : giftPremiumText.layout.getText();
+            appendAccessibilityPart(result, base, text);
+        }
+        return result;
+    }
+
+    CharSequence getCardAccessibilityButtonLabel() {
+        return isOnchainCardForAccessibility() || giftPremiumButtonLayout == null || isButtonBusy() ||
+            cell.getDelegate() == null || currentMessageObject == null ? null : giftPremiumButtonLayout.getText();
+    }
+
+    boolean performCardAccessibilityClick() {
+        if (TextUtils.isEmpty(getCardAccessibilityButtonLabel())) return false;
+        onButtonClick(currentMessageObject, cell.getDelegate());
+        return true;
+    }
+
+    void addExtraCardAccessibilityActions(AccessibilityNodeInfo info) {}
+
+    boolean performExtraCardAccessibilityAction(int action) {
         return false;
     }
 }
