@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AccDescrRoundVideoShape">Video message shape: %1$s</string>
+    <string name="AccDescrRoundVideoHeart">Heart</string>
+    <string name="AccDescrRoundVideoHexagon">Hexagon</string>
+    <string name="AccDescrRoundVideoSquircle">Rounded square</string>
+</resources>
