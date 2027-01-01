@@ -1676,7 +1676,7 @@ public class RtmpStreamActivity extends Dialog implements NotificationCenter.Not
     /** Only over the fullscreen picture. */
     private void scheduleHideControls() {
         AndroidUtilities.cancelRunOnUIThread(hideControlsRunnable);
-        if (fullscreen && controlsVisible && !dismissed) {
+        if (fullscreen && controlsVisible && !dismissed && !AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
             AndroidUtilities.runOnUIThread(hideControlsRunnable, HIDE_CONTROLS_DELAY_MS);
         }
     }
@@ -2206,6 +2206,8 @@ public class RtmpStreamActivity extends Dialog implements NotificationCenter.Not
             imageView.setImageResource(icon);
             textView.setText(text);
             setContentDescription(text);
+            imageView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
         void updateGlassColors() {
@@ -2214,13 +2216,13 @@ public class RtmpStreamActivity extends Dialog implements NotificationCenter.Not
         }
 
         void setButtonEnabled(boolean enabled) {
-            imageView.setEnabled(enabled);
+            setEnabled(enabled);
             setAlpha(enabled ? 1f : 0.5f);
         }
 
         @Override
-        public void setOnClickListener(OnClickListener listener) {
-            imageView.setOnClickListener(listener);
+        public CharSequence getAccessibilityClassName() {
+            return android.widget.Button.class.getName();
         }
     }
 
