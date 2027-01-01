@@ -4,14 +4,25 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.KeyEvent;
 import android.view.View;
 
+import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.customview.widget.ExploreByTouchHelper;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+
+import java.util.List;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.utils.roundvideo.RoundVideoShapes;
 
@@ -42,13 +53,19 @@ public class VideoMessageShapeIsland extends View {
     private float openK, openV;
     private long lastMs;
     private int idle = 0xFF404040, accent = 0xFF2C9BF0;
-    private final Runnable closeRunnable = () -> setOpen(false);
+    private final Runnable closeRunnable = () -> {
+        if (!AndroidUtilities.isAccessibilityTouchExplorationEnabled() && !hasFocus()) setOpen(false);
+    };
+    private final ExploreByTouchHelper accessibilityHelper = new ShapeAccessibilityHelper();
 
     public VideoMessageShapeIsland(Context context) {
         super(context);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(AndroidUtilities.dpf2(1.6f));
         stroke.setStrokeJoin(Paint.Join.ROUND);
+        setFocusable(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        ViewCompat.setAccessibilityDelegate(this, accessibilityHelper);
     }
 
     public void setGlass(BlurredBackgroundDrawable glass) {
@@ -66,7 +83,8 @@ public class VideoMessageShapeIsland extends View {
     }
 
     public void setSelected(int shape) {
-        selected = shape;
+        selected = Math.max(0, Math.min(RoundVideoShapes.COUNT - 1, shape));
+        accessibilityHelper.invalidateRoot();
         invalidate();
     }
 
@@ -82,7 +100,8 @@ public class VideoMessageShapeIsland extends View {
         if (this.open == open) return;
         this.open = open;
         removeCallbacks(closeRunnable);
-        if (open) postDelayed(closeRunnable, 4000);
+        if (open && !AndroidUtilities.isAccessibilityTouchExplorationEnabled() && !hasFocus()) postDelayed(closeRunnable, 4000);
+        accessibilityHelper.invalidateRoot();
         lastMs = 0;
         invalidate();
         if (listener != null) listener.onOpenChanged(AndroidUtilities.dp(OPEN_DP), open);
@@ -143,6 +162,123 @@ public class VideoMessageShapeIsland extends View {
         if (moving) invalidate();
     }
 
+    private void selectShape(int shape) {
+        if (shape == selected) return;
+        setSelected(shape);
+        if (listener != null) listener.onShapeSelected(shape);
+        try {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        } catch (Exception ignore) {}
+    }
+
+    private String shapeName(int shape) {
+        final int id;
+        switch (shape) {
+            case RoundVideoShapes.HEART: id = R.string.AccDescrRoundVideoHeart; break;
+            case RoundVideoShapes.HEXAGON: id = R.string.AccDescrRoundVideoHexagon; break;
+            case RoundVideoShapes.SQUIRCLE: id = R.string.AccDescrRoundVideoSquircle; break;
+            default: id = R.string.PaintCircle; break;
+        }
+        return LocaleController.getString(id);
+    }
+
+    private Rect shapeBounds(int shape) {
+        final float right = getWidth() - AndroidUtilities.dp(3);
+        final float width = AndroidUtilities.dp(open ? OPEN_DP : CLOSED_DP);
+        final float left = right - width;
+        final float pad = AndroidUtilities.dp(5);
+        final float inner = width - 2 * pad;
+        final float l = !open || shape == 0 ? left : left + pad + inner * ((shape - .5f) / (RoundVideoShapes.COUNT - 1));
+        final float r = !open || shape == RoundVideoShapes.COUNT - 1 ? right : left + pad + inner * ((shape + .5f) / (RoundVideoShapes.COUNT - 1));
+        return new Rect((int) l, 0, (int) Math.ceil(r), getHeight());
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        return accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return accessibilityHelper.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (accessibilityHelper != null) accessibilityHelper.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+    }
+
+    private final class ShapeAccessibilityHelper extends ExploreByTouchHelper {
+        ShapeAccessibilityHelper() {
+            super(VideoMessageShapeIsland.this);
+        }
+
+        @Override
+        protected int getVirtualViewAt(float x, float y) {
+            if (!isEnabled()) return INVALID_ID;
+            if (!open) return shapeBounds(selected).contains((int) x, (int) y) ? selected : INVALID_ID;
+            for (int i = 0; i < RoundVideoShapes.COUNT; i++) {
+                if (shapeBounds(i).contains((int) x, (int) y)) return i;
+            }
+            return INVALID_ID;
+        }
+
+        @Override
+        protected void getVisibleVirtualViews(@NonNull List<Integer> ids) {
+            if (!isEnabled()) return;
+            if (open) {
+                for (int i = 0; i < RoundVideoShapes.COUNT; i++) ids.add(i);
+            } else {
+                ids.add(selected);
+            }
+        }
+
+        @Override
+        protected void onPopulateNodeForVirtualView(int id, @NonNull AccessibilityNodeInfoCompat info) {
+            info.setBoundsInParent(shapeBounds(id));
+            final boolean available = isEnabled() && (open || id == selected);
+            info.setEnabled(available);
+            info.setFocusable(available);
+            info.setClickable(available);
+            if (!available) {
+                info.setText(shapeName(id));
+                info.setVisibleToUser(false);
+                return;
+            }
+            if (open) {
+                info.setClassName("android.widget.RadioButton");
+                info.setText(shapeName(id));
+                info.setCheckable(true);
+                info.setChecked(id == selected);
+                info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+                info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_COLLAPSE);
+            } else {
+                info.setClassName("android.widget.Button");
+                info.setText(LocaleController.formatString(R.string.AccDescrRoundVideoShape, shapeName(selected)));
+                info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_CLICK, LocaleController.getString(R.string.Open)));
+            }
+        }
+
+        @Override
+        protected boolean onPerformActionForVirtualView(int id, int action, Bundle arguments) {
+            if (!isEnabled() || id < 0 || id >= RoundVideoShapes.COUNT) return false;
+            if (action == AccessibilityNodeInfoCompat.ACTION_COLLAPSE && open) {
+                setOpen(false);
+                return true;
+            }
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false;
+            if (!open) {
+                if (id != selected) return false;
+                setOpen(true);
+            } else {
+                selectShape(id);
+            }
+            removeCallbacks(closeRunnable);
+            return true;
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         final float h = AndroidUtilities.dp(CLOSED_DP);
@@ -158,14 +294,9 @@ public class VideoMessageShapeIsland extends View {
                 final float rel = (event.getX() - (right - width + pad)) / Math.max(1f, width - pad * 2);
                 final int i = Math.max(0, Math.min(RoundVideoShapes.COUNT - 1, Math.round(rel * (RoundVideoShapes.COUNT - 1))));
                 if (i != selected) {
-                    selected = i;
-                    if (listener != null) listener.onShapeSelected(i);
-                    try {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    } catch (Exception ignore) {
-                    }
+                    selectShape(i);
                     removeCallbacks(closeRunnable);
-                    postDelayed(closeRunnable, 2800);
+                    if (!AndroidUtilities.isAccessibilityTouchExplorationEnabled() && !hasFocus()) postDelayed(closeRunnable, 2800);
                 } else {
                     setOpen(false);
                 }
