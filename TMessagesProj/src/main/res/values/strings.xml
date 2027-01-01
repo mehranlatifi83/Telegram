@@ -12259,6 +12259,7 @@
     <string name="SpeechToTextApplyingStyle">%1$s…</string>
     <string name="SpeechToTextAllStyles">All Styles</string>
     <string name="SpeechToTextSendAsText">Send as text</string>
+    <string name="AccVoiceSaveTranscript">Save transcript with voice message</string>
     <string name="SpeechToTextLiveCaptions">Live Captions</string>
     <string name="SpeechToTextLiveCaptionsOn">Enabled</string>
     <string name="SpeechToTextLiveCaptionsOff">Disabled</string>
@@ -12327,4 +12328,10 @@
     <string name="SimBindLimitedText">Some features are limited until the SIM card with your number **%1$s** is confirmed in this phone.</string>
     <string name="TimelinePrecisionTip">Hold a handle to trim precisely</string>
     <string name="TimelineSecondsShort">%1$s s</string>
+    <string name="AccActionStartDictation">Start dictation</string>
+    <string name="AccActionSwitchToDictation">Switch to dictation</string>
+    <string name="AccActionStopDictation">Stop dictation</string>
+    <string name="AccActionCancelDictation">Cancel dictation</string>
+    <string name="AccActionSendDictatedText">Send dictated text</string>
+    <string name="AccDescrDictationProcessing">Processing dictation</string>
 </resources>
