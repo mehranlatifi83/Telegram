@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="acc_story_trim_finer_forward"/>
+    <item type="id" name="acc_story_trim_finer_backward"/>
+    <string name="AccDescrStoryTrimPosition">Playback position, %1$s</string>
+    <string name="AccDescrStoryTrimFineForward">Move 0.1 seconds later</string>
+    <string name="AccDescrStoryTrimFineBackward">Move 0.1 seconds earlier</string>
+    <string name="AccDescrStoryTrimRoundStart">Start of the video message, %1$s</string>
+    <string name="AccDescrStoryTrimRoundEnd">End of the video message, %1$s</string>
+    <string name="AccDescrStoryTrimTrackStart">Start of video %1$d, %2$s</string>
+    <string name="AccDescrStoryTrimTrackEnd">End of video %1$d, %2$s</string>
+    <string name="AccDescrStoryOpenTimeline">Open timeline</string>
+</resources>
