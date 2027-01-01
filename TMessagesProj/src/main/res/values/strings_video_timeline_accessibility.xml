@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="acc_video_trim_finer_forward"/>
+    <item type="id" name="acc_video_trim_finer_backward"/>
+    <string name="AccDescrVideoTrimPosition">Playback position, %1$s</string>
+    <string name="AccDescrVideoTrimFineForward">Move 0.1 seconds later</string>
+    <string name="AccDescrVideoTrimFineBackward">Move 0.1 seconds earlier</string>
+</resources>
