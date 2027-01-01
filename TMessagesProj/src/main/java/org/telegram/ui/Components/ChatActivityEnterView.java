@@ -4681,13 +4681,39 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (!isSendButtonEnabled()) {
                     return false;
                 }
+                // a press that starts where the attach button is drawn belongs to it, as hovering there does:
+                // the container took it, and a long press there opened the send options in place of the
+                // attach menu
+                if (ev.getAction() == MotionEvent.ACTION_DOWN && !isRecording() && !isOverShownButton(ev.getX(), ev.getY())) {
+                    return false;
+                }
                 return super.dispatchTouchEvent(ev);
+            }
+
+            // while recording, the button of this container is faded out and the recording circle takes its
+            // place, so the container keeps taking what happens over it
+            private boolean isRecording() {
+                return recordingAudioVideo || recordCircle != null && recordCircle.isSendButtonVisible();
+            }
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                // The container also has an accessibility long-click listener. When the
+                // send button is its only visible child, give both the same touch area.
+                if (!isRecording() && sendButton != null && sendButton.getVisibility() == VISIBLE && sendButton.getAlpha() > 0f) {
+                    for (int i = 0; i < getChildCount(); ++i) {
+                        final View child = getChildAt(i);
+                        if (child != sendButton && child.getVisibility() == VISIBLE && child.getAlpha() > 0f) return;
+                    }
+                    restrictSendButtonAccessibilityBounds(info);
+                }
             }
 
             @Override
             public boolean dispatchHoverEvent(MotionEvent event) {
                 // the container is wider than its buttons and covers the attach button, don't steal explore-by-touch there
-                if (event.getAction() != MotionEvent.ACTION_HOVER_EXIT && !isOverShownButton(event.getX(), event.getY())) {
+                if (event.getAction() != MotionEvent.ACTION_HOVER_EXIT && !isRecording() && !isOverShownButton(event.getX(), event.getY())) {
                     return false;
                 }
                 return super.dispatchHoverEvent(event);
@@ -5306,6 +5332,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             public void draw(@NonNull Canvas canvas) {
                 if (vmMorphActive) return; // the send capsule in the strip stands for it (it still takes the tap)
                 super.draw(canvas);
+            }
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                restrictSendButtonAccessibilityBounds(info);
             }
 
             @Override
@@ -21587,6 +21619,40 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         if (scheduledButton != null) {
             scheduledButton.setTranslationX(scheduledButton.getTranslationX());
+        }
+    }
+
+    // The send view is deliberately wider than the button drawn on it. Screen
+    // readers that synthesize a press use the center of the reported bounds,
+    // so report the same bottom-right area accepted by SendButton.onTouchEvent.
+    private void restrictSendButtonAccessibilityBounds(AccessibilityNodeInfo info) {
+        if (sendButton == null || sendButton.getVisibility() != VISIBLE || sendButton.getAlpha() <= 0f
+                || recordingAudioVideo || recordCircle != null && recordCircle.isSendButtonVisible()) return;
+        final int w = sendButton.getWidth(), h = sendButton.getHeight();
+        final int buttonWidth = sendButton.width(), buttonHeight = sendButton.height();
+        if (w <= 0 || h <= 0 || buttonWidth <= 0 || buttonHeight <= 0) return;
+        final float left = Math.max(0, w - buttonWidth), top = Math.max(0, h - buttonHeight);
+        final float[] corners = {left, top, w, top, w, h, left, h};
+        // Transform offsets from the view's origin through the actual view
+        // matrices; getLocationOnScreen supplies the translated screen origin.
+        for (View view = sendButton; view != null; view = view.getParent() instanceof View ? (View) view.getParent() : null) {
+            view.getMatrix().mapVectors(corners);
+        }
+        final int[] location = new int[2];
+        sendButton.getLocationOnScreen(location);
+        float minX = corners[0], maxX = corners[0], minY = corners[1], maxY = corners[1];
+        for (int i = 2; i < corners.length; i += 2) {
+            minX = Math.min(minX, corners[i]);
+            maxX = Math.max(maxX, corners[i]);
+            minY = Math.min(minY, corners[i + 1]);
+            maxY = Math.max(maxY, corners[i + 1]);
+        }
+        final Rect hit = new Rect((int) Math.ceil(location[0] + minX), (int) Math.ceil(location[1] + minY),
+                (int) Math.floor(location[0] + maxX), (int) Math.floor(location[1] + maxY));
+        final Rect bounds = new Rect();
+        info.getBoundsInScreen(bounds);
+        if (!hit.isEmpty() && bounds.intersect(hit)) {
+            info.setBoundsInScreen(bounds);
         }
     }
 
