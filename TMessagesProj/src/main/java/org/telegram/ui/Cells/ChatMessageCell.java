@@ -264,7 +264,7 @@ import me.vkryl.core.BitwiseUtils;
 
 public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate, ImageReceiver.ImageReceiverDelegate,
         DownloadController.FileDownloadProgressListener, TextSelectionHelper.SelectableView,
-        NotificationCenter.NotificationCenterDelegate, FactorAnimator.Target, IMessageCell, ItemOptions.ScrimView {
+        NotificationCenter.NotificationCenterDelegate, FactorAnimator.Target, IMessageCell, ItemOptions.ScrimView, org.telegram.ui.Components.ChatAutoplayCaptions.AccessibilityTarget {
     private final static int TIME_APPEAR_MS = 200;
     private final static int UPLOADING_ALLOWABLE_ERROR = 1024 * 1024;
     private final static int STICKER_STATUS_OFFSET = 6;
@@ -1901,6 +1901,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private float lastDrawingAudioProgress;
     private int currentFocusedVirtualView = -1;
+    private boolean autoplayCaptionAccessibilityVisible;
+    private boolean autoplayCaptionAccessibilityFocused;
+
+    void setAutoplayCaptionAccessibilityFocused(boolean focused) {
+        autoplayCaptionAccessibilityFocused = focused;
+    }
+
+    @Override
+    public void onAutoplayCaptionAccessibilityChanged(String text, boolean visible) {
+        final boolean changed = autoplayCaptionAccessibilityVisible != visible;
+        autoplayCaptionAccessibilityVisible = visible;
+        if (!visible) {
+            autoplayCaptionAccessibilityFocused = false;
+            accessibilityVirtualViewBounds.remove(ChatMessageAccessibilityNodeProvider.AUTOPLAY_CAPTION);
+        }
+        if (!isAttachedToWindow()) return;
+        if (changed) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        } else if (autoplayCaptionAccessibilityFocused && !TextUtils.isEmpty(text)) {
+            announceForAccessibility(text);
+        }
+    }
     public boolean drawFromPinchToZoom;
 
     private MessageDrawable.PathDrawParams backgroundCacheParams = new MessageDrawable.PathDrawParams();

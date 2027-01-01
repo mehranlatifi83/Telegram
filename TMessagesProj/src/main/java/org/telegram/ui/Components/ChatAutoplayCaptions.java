@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.PowerManager;
@@ -23,6 +24,8 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
@@ -41,6 +44,11 @@ import java.util.ArrayList;
  * is true (On by default until the user explicitly turns live captions Off in the video player).
  */
 public final class ChatAutoplayCaptions {
+
+    /** Consumers expose the same caption that is drawn, without a live region that interrupts other speech. */
+    public interface AccessibilityTarget {
+        void onAutoplayCaptionAccessibilityChanged(String text, boolean visible);
+    }
 
     private static final int MAX_ACTIVE = 2;
     private static final int LINES = 2;
@@ -110,6 +118,17 @@ public final class ChatAutoplayCaptions {
         StaticLayout layout;
         float alpha;
         long lastAlphaMs;
+        final Rect accessibilityBounds = new Rect();
+        String accessibilityText;
+
+        void updateAccessibility(String text, RectF bounds) {
+            if (bounds != null) bounds.roundOut(accessibilityBounds);
+            if (TextUtils.equals(accessibilityText, text)) return;
+            accessibilityText = text;
+            if (cell instanceof AccessibilityTarget) {
+                ((AccessibilityTarget) cell).onAutoplayCaptionAccessibilityChanged(text, !accessibilityBounds.isEmpty());
+            }
+        }
 
         Slot(View cell, int account, MessageObject message, String key) {
             this.cell = cell;
@@ -129,6 +148,11 @@ public final class ChatAutoplayCaptions {
             started = false;
             layout = null;
             layoutText = null;
+            accessibilityBounds.setEmpty();
+            if (accessibilityText != null && cell instanceof AccessibilityTarget) {
+                ((AccessibilityTarget) cell).onAutoplayCaptionAccessibilityChanged(null, false);
+            }
+            accessibilityText = null;
         }
     }
 
@@ -184,6 +208,33 @@ public final class ChatAutoplayCaptions {
             if (s.cell == cell) return s;
         }
         return null;
+    }
+
+    private static Slot slotForAccessibility(View cell, MessageObject message) {
+        if (message == null) return null;
+        final Slot slot = findSlot(cell);
+        if (slot == null || slot.accessibilityBounds.isEmpty() || !VideoPlayerCaptions.isChatAutoplayWanted()
+                || slot.message.getDialogId() != message.getDialogId() || slot.message.getId() != message.getId()
+                || slot.message.currentAccount != message.currentAccount) return null;
+        final TLRPC.Document oldDoc = slot.message.getDocument(), newDoc = message.getDocument();
+        return (oldDoc == null ? 0 : oldDoc.id) == (newDoc == null ? 0 : newDoc.id) ? slot : null;
+    }
+
+    public static String getAccessibilityLabel(View cell, MessageObject message) {
+        final Slot slot = slotForAccessibility(cell, message);
+        if (slot == null) return null;
+        final String label = LocaleController.getString(R.string.VideoPlayerLiveCaptions);
+        return TextUtils.isEmpty(slot.accessibilityText) ? label : label + ", " + slot.accessibilityText;
+    }
+
+    public static boolean getAccessibilityBounds(View cell, MessageObject message, Rect out) {
+        final Slot slot = slotForAccessibility(cell, message);
+        if (slot == null) {
+            out.setEmpty();
+            return false;
+        }
+        out.set(slot.accessibilityBounds);
+        return true;
     }
 
     /**
@@ -309,6 +360,7 @@ public final class ChatAutoplayCaptions {
         }
 
         if (slot.alpha <= 0.01f || slot.layout == null) {
+            if (!slot.accessibilityBounds.isEmpty()) slot.updateAccessibility("", null);
             return;
         }
 
@@ -327,10 +379,14 @@ public final class ChatAutoplayCaptions {
         final float bottom = photoImage.getImageY() + photoImage.getImageHeight() - dp(bottomMarginDp);
         final float top = bottom - pillH;
         if (top < photoImage.getImageY() + dp(4)) {
+            if (!slot.accessibilityBounds.isEmpty()) slot.updateAccessibility("", null);
             return;
         }
 
         bgRect.set(cx - pillW * 0.5f, top, cx + pillW * 0.5f, bottom);
+        // Keep the focus stop through short gaps, but never read the previous line.
+        if (show) slot.updateAccessibility(text, bgRect);
+        else if (!slot.accessibilityBounds.isEmpty()) slot.updateAccessibility("", null);
         final int saved = canvas.save();
         canvas.clipRect(
             photoImage.getImageX(),
