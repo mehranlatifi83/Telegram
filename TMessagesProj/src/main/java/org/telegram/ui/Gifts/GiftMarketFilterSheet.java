@@ -20,6 +20,10 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -356,32 +360,7 @@ public class GiftMarketFilterSheet extends BottomSheet {
             }
         });
         listView.setOnItemClickListener((view, position) -> {
-            if (downInHeader || view instanceof FooterView) return;
-            if (position == 0) {
-                if (!hasSelectAll()) return;
-                if (emptyIsAll()) {
-                    allUnchecked = selected.isEmpty() && !allUnchecked;
-                    selected.clear();
-                } else {
-                    final boolean all = allVisibleSelected();
-                    for (Row r : rows) {
-                        if (all) selected.remove(r.key); else selected.add(r.key);
-                    }
-                }
-            } else {
-                allUnchecked = false;
-                final Row r = rows.get(position - 1);
-                if (!selected.remove(r.key)) {
-                    if (selected.size() >= maxSelected) {
-                        showLimit(view);
-                        return;
-                    }
-                    selected.add(r.key);
-                    // every one picked by hand is the same "all"
-                    if (emptyIsAll() && allRows.size() > 1 && selected.size() == allRows.size()) selected.clear();
-                }
-            }
-            onSelectionChanged();
+            if (!downInHeader) toggleSelection(view, position);
         });
         container.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         container.addView(column, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
@@ -426,6 +405,35 @@ public class GiftMarketFilterSheet extends BottomSheet {
 
         setCustomView(container);
         updateReset(false);
+    }
+
+    private void toggleSelection(View view, int position) {
+        if (view instanceof FooterView || position < 0 || position > rows.size()) return;
+        if (position == 0) {
+            if (!hasSelectAll()) return;
+            if (emptyIsAll()) {
+                allUnchecked = selected.isEmpty() && !allUnchecked;
+                selected.clear();
+            } else {
+                final boolean all = allVisibleSelected();
+                for (Row r : rows) {
+                    if (all) selected.remove(r.key); else selected.add(r.key);
+                }
+            }
+        } else {
+            allUnchecked = false;
+            final Row r = rows.get(position - 1);
+            if (!selected.remove(r.key)) {
+                if (selected.size() >= maxSelected) {
+                    showLimit(view);
+                    return;
+                }
+                selected.add(r.key);
+                // every one picked by hand is the same "all"
+                if (emptyIsAll() && allRows.size() > 1 && selected.size() == allRows.size()) selected.clear();
+            }
+        }
+        onSelectionChanged();
     }
 
     @Override
@@ -801,19 +809,31 @@ public class GiftMarketFilterSheet extends BottomSheet {
 
         SelectAllView(Context context) {
             super(context);
+            setImportantForAccessibility(hasSelectAll() ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+            setFocusable(hasSelectAll());
             check = new CheckSquare(context, resourcesProvider);
+            check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(check, LayoutHelper.createFrame(18, 18, Gravity.LEFT | Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
             final TextView text = new TextView(context);
             text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             text.setTextColor(textColor);
             text.setText(LocaleController.getString(R.string.SelectAll));
+            text.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(text, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL, 54, 0, 0, 0));
             if (!hasSelectAll()) {
                 // with a limit "all" can't be picked: the row keeps only the price sort
                 check.setVisibility(View.GONE);
                 text.setVisibility(View.GONE);
             }
-            priceToggle = new TextView(context);
+            priceToggle = new TextView(context) {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(info);
+                    info.setClassName(Button.class.getName());
+                }
+            };
+            priceToggle.setFocusable(true);
+            priceToggle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             priceToggle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             priceToggle.setTextColor(grayColor);
             priceToggle.setGravity(Gravity.CENTER_VERTICAL);
@@ -822,14 +842,47 @@ public class GiftMarketFilterSheet extends BottomSheet {
             priceToggle.setOnClickListener(v -> {
                 priceMode = (priceMode + 1) % 3;
                 if (priceChevron != null) priceChevron.setMode(priceMode, true);
+                updatePriceDescription();
                 applyRows();
             });
             addView(priceToggle, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.RIGHT, 0, 0, 6, 0));
             priceToggle.setVisibility(hasPrice() ? View.VISIBLE : View.GONE);
             updateToggle();
+            updatePriceDescription();
         }
 
         private ChevronDrawable priceChevron;
+
+        private void updatePriceDescription() {
+            priceToggle.setContentDescription(LocaleController.getString(R.string.ResellGiftFilterSortPrice) + ", " + LocaleController.getString(priceMode == 0 ? R.string.Default : priceMode == 1 ? R.string.AccDescrPriceHighToLow : R.string.AccDescrPriceLowToHigh));
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (!hasSelectAll()) return;
+            info.setText(LocaleController.getString(R.string.SelectAll));
+            info.setClassName(CheckBox.class.getName());
+            info.setCheckable(true);
+            info.setChecked(check.checked);
+            info.setClickable(isEnabled());
+            if (isEnabled()) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+
+        @Override
+        public boolean performAccessibilityAction(int action, Bundle args) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK && hasSelectAll() && isEnabled() && listView.getChildAdapterPosition(this) == 0) {
+                toggleSelection(this, 0);
+                return true;
+            }
+            return super.performAccessibilityAction(action, args);
+        }
+
+        @Override
+        public boolean onKeyUp(int keyCode, android.view.KeyEvent event) {
+            if ((keyCode == android.view.KeyEvent.KEYCODE_ENTER || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER) && performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)) return true;
+            return super.onKeyUp(keyCode, event);
+        }
 
         void updateToggle() {
             if (priceChevron == null) {
@@ -849,6 +902,7 @@ public class GiftMarketFilterSheet extends BottomSheet {
         }
 
         void bind() {
+            updatePriceDescription();
             check.setChecked(allVisibleSelected());
         }
     }
@@ -884,13 +938,17 @@ public class GiftMarketFilterSheet extends BottomSheet {
             super(context);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setFocusable(true);
 
             // raised while it moves (see the list's item animator), without an elevation shadow
             setOutlineProvider(null);
             check = new CheckSquare(context, resourcesProvider);
+            check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(check, LayoutHelper.createLinear(18, 18, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
 
             previewFrame = new FrameLayout(context);
+            previewFrame.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             imageView = new BackupImageView(context);
             previewFrame.addView(imageView, LayoutHelper.createFrame(type == TYPE_SYMBOLS ? 24 : 28, type == TYPE_SYMBOLS ? 24 : 28, Gravity.CENTER));
             swatch = new SwatchView(context);
@@ -904,12 +962,14 @@ public class GiftMarketFilterSheet extends BottomSheet {
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
             titleView.setTextColor(textColor);
             titleView.setSingleLine();
+            titleView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             titleView.setEllipsize(TextUtils.TruncateAt.END);
             if (type == TYPE_COLLECTIONS) titleView.setTypeface(AndroidUtilities.bold());
             addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, Gravity.CENTER_VERTICAL, 10, 0, 0, 0));
 
             rarityView = new TextView(context);
             rarityView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10);
+            rarityView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             rarityView.setTextColor(GRAM_BLUE);
             rarityView.setGravity(Gravity.CENTER);
             rarityView.setPadding(dp(5), 0, dp(5), 0);
@@ -923,6 +983,7 @@ public class GiftMarketFilterSheet extends BottomSheet {
             priceView.setTypeface(AndroidUtilities.bold());
             priceView.setTextColor(textColor);
             priceView.setSingleLine();
+            priceView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             final Drawable gem = context.getResources().getDrawable(R.drawable.mini_gram_14_color).mutate();
             gem.setBounds(0, 0, dp(13), dp(13));
             priceView.setCompoundDrawables(gem, null, null, null);
@@ -930,7 +991,46 @@ public class GiftMarketFilterSheet extends BottomSheet {
             addView(priceView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, Gravity.CENTER_VERTICAL, 8, 0, 20, 0));
         }
 
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(CheckBox.class.getName());
+            final StringBuilder label = new StringBuilder(titleView.getText());
+            if (rarityView.getVisibility() == VISIBLE) label.append(", ").append(rarityView.getText());
+            if (priceView.getVisibility() == VISIBLE) {
+                label.append(", ");
+                if (boundRow != null && boundRow.floorTon >= 0) {
+                    label.append(priceView.getText()).append(' ').append(LocaleController.getString(R.string.GramCurrency));
+                } else {
+                    label.append(LocaleController.getString(R.string.AccDescrGiftPriceUnavailable));
+                }
+            }
+            info.setText(label);
+            info.setCheckable(true);
+            info.setChecked(check.checked);
+            info.setClickable(isEnabled());
+            if (isEnabled()) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+
+        @Override
+        public boolean performAccessibilityAction(int action, Bundle args) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK && isEnabled()) {
+                final int position = listView.getChildAdapterPosition(this);
+                if (position <= 0 || position > rows.size()) return false;
+                toggleSelection(this, position);
+                return true;
+            }
+            return super.performAccessibilityAction(action, args);
+        }
+
+        @Override
+        public boolean onKeyUp(int keyCode, android.view.KeyEvent event) {
+            if ((keyCode == android.view.KeyEvent.KEYCODE_ENTER || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER) && performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)) return true;
+            return super.onKeyUp(keyCode, event);
+        }
+
         void bind(Row r) {
+            boundRow = r;
             check.setChecked(isRowChecked(r));
             if (r.backdrop != null) {
                 swatch.setVisibility(View.VISIBLE);
@@ -1016,7 +1116,9 @@ public class GiftMarketFilterSheet extends BottomSheet {
 
         public void setChecked(boolean checked, boolean animated) {
             if (this.checked == checked && (animated || animator == null)) return;
+            final boolean changed = this.checked != checked;
             this.checked = checked;
+            if (changed && animated && getParent() instanceof View) ((View) getParent()).sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
             if (animator != null) {
                 animator.cancel();
                 animator = null;

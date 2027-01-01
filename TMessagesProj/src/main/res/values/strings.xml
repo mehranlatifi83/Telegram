@@ -10136,6 +10136,9 @@
     <string name="ResellGiftFilterSortPriceShort">Price</string>
     <string name="ResellGiftFilterSortNumberShort">Number</string>
     <string name="ResellGiftFilterSortPrice">Sort by Price</string>
+    <string name="AccDescrPriceHighToLow">Highest price first</string>
+    <string name="AccDescrPriceLowToHigh">Lowest price first</string>
+    <string name="AccDescrGiftPriceUnavailable">Price unavailable</string>
     <string name="ResellGiftFilterSortDate">Sort by Date</string>
     <string name="ResellGiftFilterSortNumber">Sort by Number</string>
     <string name="ResellGiftBuy_one">Buy for ⭐️%d</string>
