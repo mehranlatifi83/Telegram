@@ -2770,17 +2770,18 @@ public class VoiceFieldOverlay extends View {
     private AccessibilityHelper accessibilityHelper;
     private int accessibilityMask = -1;
     private String accessibilityText = "";
+    private boolean accessibilitySaveText;
 
     private boolean isAccessibilityNodeVisible(int id) {
-        if (!shown || !haveFrame || visT < 0.6f || coverT > 0.3f || delegate.isCovered() || pillHidden || langHidden || getVisibility() != VISIBLE) return false;
+        if (!shown || !haveFrame || visT < 0.6f || coverT > 0.3f || delegate.isCovered() || getVisibility() != VISIBLE) return false;
         if (id == 2) return !previewTextHidden && !field.isEmpty();
         final boolean hasText = !shownText.trim().isEmpty();
-        if (id == 0) return hasText && pausedT > 0.7f && sendT > 0.7f && !busy && !previewSendHidden && !send.isEmpty();
+        if (id == 0) return hasText && paused && delegate.canSaveText() && pausedT > 0.7f && sendT > 0.7f && !busy && !send.isEmpty();
         if (id == 1 || id == 4) return hasText && pausedT > 0.7f && !busy && delegate.hasEnhance() && !pillHidden && pillAlpha > 0.7f && !pill.isEmpty();
         if (id == 5) return delegate.hasEnhance() && revertT > 0.7f && !revert.isEmpty();
         if (id == 7) return langT > 0.7f && !gearRect.isEmpty();
         if (id == 6) return langT > 0.7f && !paused && !langHidden && !langMenuUp && langPillAlpha > 0.7f && !langRect.isEmpty();
-        return id == 8 && hasText && langT > 0.7f && sendTextT > 0.7f && !paused && !sendTextRect.isEmpty();
+        return id == 8 && hasText && langT > 0.7f && sendTextT > 0.7f && !busy && !previewSendHidden && !sendTextRect.isEmpty();
     }
 
     private void updateAccessibilityNodes() {
@@ -2792,6 +2793,11 @@ public class VoiceFieldOverlay extends View {
             accessibilityMask = mask;
             removeCallbacks(accessibilityChanged);
             post(accessibilityChanged);
+        }
+        final boolean saveText = delegate.isSaveText();
+        if (accessibilitySaveText != saveText) {
+            accessibilitySaveText = saveText;
+            if (isAccessibilityNodeVisible(0)) accessibilityHelper.invalidateVirtualView(0);
         }
         if (!shownText.equals(accessibilityText)) {
             accessibilityText = shownText;
@@ -2880,8 +2886,12 @@ public class VoiceFieldOverlay extends View {
                 }
                 return;
             }
-            info.setClassName("android.widget.Button");
-            if (id == 0 || id == 8) info.setText(LocaleController.getString(R.string.SpeechToTextSendAsText));
+            info.setClassName(id == 0 ? "android.widget.CheckBox" : "android.widget.Button");
+            if (id == 0) {
+                info.setText(LocaleController.getString(R.string.AccVoiceSaveTranscript));
+                info.setCheckable(true);
+                info.setChecked(delegate.isSaveText());
+            } else if (id == 8) info.setText(LocaleController.getString(R.string.SpeechToTextSendAsText));
             else if (id == 1) info.setText(LocaleController.getString(R.string.SpeechToTextEnhance));
             else if (id == 4) info.setText(LocaleController.getString(R.string.SpeechToTextAllStyles));
             else if (id == 5) info.setText(LocaleController.getString(R.string.Undo));
@@ -2890,7 +2900,7 @@ public class VoiceFieldOverlay extends View {
             info.setClickable(true);
             info.setEnabled(isAccessibilityNodeVisible(id));
             info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
-            if (id == 0) {
+            if (id == 8 && paused) {
                 info.setLongClickable(true);
                 info.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK);
             }
@@ -2910,13 +2920,18 @@ public class VoiceFieldOverlay extends View {
                     return true;
                 }
             }
-            if (id == 0 && action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK) {
+            if (id == 8 && paused && action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK) {
                 delegate.onSendLongPress();
                 return true;
             }
             if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false;
             if (id == ACCESSIBILITY_TEXT && shownText.trim().isEmpty()) return false;
-            if (id == 0 || id == 8) delegate.onSendText();
+            if (id == 0) {
+                delegate.onSaveTextToggle();
+                accessibilitySaveText = delegate.isSaveText();
+                invalidateVirtualView(id);
+                invalidate();
+            } else if (id == 8) delegate.onSendText();
             else if (id == 1) delegate.onEnhance();
             else if (id == 2) delegate.onFieldTap();
             else if (id == 4) delegate.onStylesMenu();

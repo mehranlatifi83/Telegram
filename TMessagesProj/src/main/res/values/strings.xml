@@ -12406,6 +12406,7 @@
     <string name="SpeechToTextApplyingStyle">%1$s…</string>
     <string name="SpeechToTextAllStyles">All Styles</string>
     <string name="SpeechToTextSendAsText">Send as text</string>
+    <string name="AccVoiceSaveTranscript">Save transcript with voice message</string>
     <string name="SpeechToTextLiveCaptions">Live Captions</string>
     <string name="SpeechToTextLiveCaptionsOn">Enabled</string>
     <string name="SpeechToTextLiveCaptionsOff">Disabled</string>
