@@ -711,6 +711,16 @@ public class GiftMarketHeader {
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             chip.addView(iv, LayoutHelper.createLinear(18, 18, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
         }
+        tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        chip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        chip.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+                info.setText(tv.getText());
+            }
+        });
         c.root = chip;
         ScaleStateListAnimator.apply(chip, .03f, 1.2f);
         return c;
