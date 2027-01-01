@@ -46,6 +46,7 @@ typedef struct TwsHost {
     void (*state)(void *ctx, int32_t bits, float delay);
     void (*layer)(void *ctx, int32_t index, int32_t version, const uint8_t *bytes, size_t size);
     void (*selectable_text)(void *ctx, const uint8_t *bytes, size_t size);
+    void (*accessibility)(void *ctx, const uint8_t *bytes, size_t size);
     void (*record)(void *ctx, const uint8_t *list, size_t list_size, const uint8_t *composition, size_t composition_size,
                    double clock, int32_t width, int32_t height, float dpr, double parse_ms, int32_t passes, int32_t builds);
     // Android ICU's answer into `answer`; nothing put: the engine's own basic formatting.
