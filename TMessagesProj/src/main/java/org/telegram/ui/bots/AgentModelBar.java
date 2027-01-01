@@ -8,6 +8,8 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -59,7 +61,10 @@ public class AgentModelBar extends LinearLayout implements NotificationCenter.No
 
         Pill(Context context) {
             super(context);
+            setFocusable(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             modelView = new TextView(context);
+            modelView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             modelView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             modelView.setTypeface(AndroidUtilities.bold());
             modelView.setSingleLine();
@@ -68,10 +73,18 @@ public class AgentModelBar extends LinearLayout implements NotificationCenter.No
             addView(modelView);
 
             effortView = new TextView(context);
+            effortView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             effortView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             effortView.setSingleLine();
             effortView.setGravity(Gravity.CENTER_VERTICAL);
             addView(effortView);
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(Button.class.getName());
+            info.setText(effortView.getVisibility() == GONE ? modelView.getText() : TextUtils.concat(modelView.getText(), ", ", effortView.getText()));
         }
 
         @Override

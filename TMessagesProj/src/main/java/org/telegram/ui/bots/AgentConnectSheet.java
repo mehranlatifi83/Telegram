@@ -8,6 +8,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Typeface;
@@ -18,6 +19,7 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -68,6 +70,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
 
     private TLGen_agent_Provider provider;
     private boolean connecting;
+    private boolean keyInvalid;
 
     public AgentConnectSheet(Context context, int currentAccount, TLGen_agent_Provider provider, Utilities.Callback<String> onConnected, Theme.ResourcesProvider resourcesProvider) {
         this(context, new Pages(context), currentAccount, provider, onConnected, resourcesProvider);
@@ -100,11 +103,25 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
         keyErrorView.setTextColor(getThemedColor(Theme.key_text_RedRegular));
         keyErrorView.setText(getString(R.string.AgentApiKeyInvalid));
         keyErrorView.setAlpha(0f);
+        keyErrorView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         keyHeaderView.addView(keyErrorView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM, 21, 15, 21, 0));
 
         keyEditText = new EditTextCell(context, "", true, false, -1, resourcesProvider);
         keyEditText.editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         keyEditText.editText.setTypeface(Typeface.MONOSPACE);
+        // Keep the separately drawn placeholder, but expose a real hint to services.
+        keyEditText.editText.setHint(getString(R.string.AgentApiKeyPlaceholder));
+        keyEditText.editText.setHintTextColor(Color.TRANSPARENT);
+        keyEditText.editText.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (keyInvalid) {
+                    info.setContentInvalid(true);
+                    info.setError(getString(R.string.AgentApiKeyInvalid));
+                }
+            }
+        });
         // the key is monospace, its placeholder is not: draw the placeholder separately
         keyPlaceholderView = new TextView(context);
         keyPlaceholderView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
@@ -116,6 +133,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
         keyPlaceholderView.setPadding(dp(21), dp(15), dp(21), dp(15));
         keyPlaceholderView.setClickable(false);
         keyPlaceholderView.setFocusable(false);
+        keyPlaceholderView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         keyEditText.addView(keyPlaceholderView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
         keyEditText.whenHitEnter(this::connect);
         keyEditText.editText.addTextChangedListener(new TextWatcher() {
@@ -173,6 +191,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
             backView.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), PorterDuff.Mode.SRC_IN));
             backView.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)));
             backView.setOnClickListener(onBack);
+            backView.setContentDescription(getString(R.string.AccDescrGoBack));
             ScaleStateListAnimator.apply(backView);
             header.addView(backView, LayoutHelper.createFrame(48, 48, Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), 6, 0, 6, 0));
         }
@@ -249,7 +268,10 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
     }
 
     private void setError(boolean error) {
+        final boolean changed = keyInvalid != error;
+        keyInvalid = error;
         keyErrorView.animate().alpha(error ? 1f : 0f).setDuration(220).start();
+        if (changed && error) keyEditText.editText.announceForAccessibility(getString(R.string.AgentApiKeyInvalid));
     }
 
     private void updateButton() {
@@ -378,10 +400,12 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
             if (views[0] != null) {
                 views[0].setTranslationX(-progress * w * dir);
                 views[0].setVisibility(progress < 1f ? View.VISIBLE : View.GONE);
+                views[0].setImportantForAccessibility(page == 0 ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             }
             if (views[1] != null) {
                 views[1].setTranslationX((1f - progress) * w * dir);
                 views[1].setVisibility(progress > 0f ? View.VISIBLE : View.GONE);
+                views[1].setImportantForAccessibility(page == 1 ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             }
         }
 
