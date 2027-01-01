@@ -22,6 +22,15 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.Build;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.SeekBar;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import org.telegram.messenger.AgentController;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -65,6 +74,7 @@ public class AgentEffortSlider extends View {
     private Listener listener;
 
     private float pos;
+    private int selectedStop;
     private float press;
     private float push;
     private float maxT;
@@ -99,6 +109,8 @@ public class AgentEffortSlider extends View {
     public AgentEffortSlider(Context context, int stops, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.n = stops;
+        setFocusable(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         this.resourcesProvider = resourcesProvider;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         rimPaint.setDither(true);
@@ -126,6 +138,7 @@ public class AgentEffortSlider extends View {
     public void setStop(int stop, boolean animated) {
         if (dragging || drag) return;
         if (posAnimator != null && posAnimator.isRunning()) return;
+        setSelectedStop(stop);
         if (Math.abs(pos - stop) < .001f) return;
         if (animated) {
             animatePos(stop);
@@ -138,7 +151,56 @@ public class AgentEffortSlider extends View {
     }
 
     public int getStop() {
-        return Math.round(pos);
+        return selectedStop;
+    }
+
+    private void setSelectedStop(int stop) {
+        if (selectedStop == stop) return;
+        selectedStop = stop;
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName(SeekBar.class.getName());
+        info.setText(LocaleController.getString(R.string.AgentEffortTitle));
+        info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, 1, n, selectedStop + 1));
+        AccessibilityNodeInfoCompat.wrap(info).setStateDescription(AgentModelBar.getEffortName(AgentController.EFFORTS[selectedStop]));
+        if (isEnabled()) {
+            if (selectedStop > 0) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            if (selectedStop < n - 1) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            if (Build.VERSION.SDK_INT >= 24) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+        }
+    }
+
+    private boolean selectFromAccessibility(int stop) {
+        if (!isEnabled() || dragging || drag || stop < 0 || stop >= n || stop == selectedStop) return false;
+        settle(stop, true);
+        return true;
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle args) {
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return selectFromAccessibility(selectedStop + 1);
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return selectFromAccessibility(selectedStop - 1);
+        if (Build.VERSION.SDK_INT >= 24 && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()) {
+            if (args == null || !args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) return false;
+            final float progress = args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE);
+            if (Float.isNaN(progress) || progress < 1 || progress > n) return false;
+            return selectFromAccessibility(Math.round(progress) - 1);
+        }
+        return super.performAccessibilityAction(action, args);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (selectFromAccessibility(selectedStop - 1)) return true;
+        } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (selectFromAccessibility(selectedStop + 1)) return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override
@@ -224,6 +286,7 @@ public class AgentEffortSlider extends View {
         final float from = pos;
         final boolean toMax = stop == n - 1 && from < n - 1 - .001f;
         animatePos(stop);
+        setSelectedStop(stop);
         if (toMax || user && stop == n - 1) {
             haptic(true);
             bounce();

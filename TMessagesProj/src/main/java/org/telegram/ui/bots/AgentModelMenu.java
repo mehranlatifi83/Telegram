@@ -15,6 +15,10 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.RadioButton;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -424,11 +428,13 @@ public class AgentModelMenu extends AgentChipMenu {
             effortTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
             effortTitle.setTextColor(text);
             effortTitle.setText(getString(R.string.AgentEffort));
+            effortTitle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             effortHeader.addView(effortTitle, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT)));
 
             // the level rolls up / down with the knob
             effortValue = new AnimatedTextView(context, false, true, true);
             effortValue.setTextSize(dp(15));
+            effortValue.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             effortValue.setTextColor(text);
             effortValue.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
             effortValue.setAnimationProperties(.6f, 0, 240, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -593,15 +599,19 @@ public class AgentModelMenu extends AgentChipMenu {
         private final TextView nameView;
         private final TextView descriptionView;
         private final ImageView checkView;
+        private boolean checked;
 
         ModelCell(Context context) {
             super(context);
             setMinimumHeight(dp(ROW_HEIGHT));
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setFocusable(true);
             final int gravity = LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT;
             final int text = getColor(Theme.key_actionBarDefaultSubmenuItem);
 
             nameView = new TextView(context);
             nameView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            nameView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             nameView.setTextColor(text);
             nameView.setSingleLine();
             nameView.setEllipsize(TextUtils.TruncateAt.END);
@@ -610,6 +620,7 @@ public class AgentModelMenu extends AgentChipMenu {
 
             descriptionView = new TextView(context);
             descriptionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+            descriptionView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             descriptionView.setTextColor(Theme.multAlpha(text, .5f));
             descriptionView.setMaxLines(3);
             descriptionView.setEllipsize(TextUtils.TruncateAt.END);
@@ -618,12 +629,14 @@ public class AgentModelMenu extends AgentChipMenu {
 
             checkView = new ImageView(context);
             checkView.setImageResource(R.drawable.msg_text_check);
+            checkView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             checkView.setScaleType(ImageView.ScaleType.CENTER);
             checkView.setColorFilter(new PorterDuffColorFilter(text, PorterDuff.Mode.SRC_IN));
             addView(checkView, LayoutHelper.createFrame(24, 24, Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT), 14, 0, 14, 0));
         }
 
         void set(TLGen_agent_Model model, boolean checked) {
+            this.checked = checked;
             nameView.setText(model.name);
             final boolean hasDescription = !TextUtils.isEmpty(model.description);
             descriptionView.setText(hasDescription ? model.description : model.id);
@@ -631,6 +644,35 @@ public class AgentModelMenu extends AgentChipMenu {
             // the check's room is kept only in the row that has it
             setEndMargin(nameView, dp(checked ? 44 : 16));
             setEndMargin(descriptionView, dp(checked ? 44 : 16));
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(RadioButton.class.getName());
+            info.setText(TextUtils.concat(nameView.getText(), ", ", descriptionView.getText()));
+            info.setCheckable(true);
+            info.setChecked(checked);
+            info.setClickable(isEnabled());
+            if (isEnabled()) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+
+        @Override
+        public boolean performAccessibilityAction(int action, Bundle args) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK && isEnabled() && getParent() instanceof RecyclerListView) {
+                final RecyclerListView list = (RecyclerListView) getParent();
+                final int position = list.getChildAdapterPosition(this);
+                if (position == RecyclerView.NO_POSITION) return false;
+                list.clickItem(this, position);
+                return true;
+            }
+            return super.performAccessibilityAction(action, args);
+        }
+
+        @Override
+        public boolean onKeyUp(int keyCode, KeyEvent event) {
+            if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) && performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)) return true;
+            return super.onKeyUp(keyCode, event);
         }
 
         private void setEndMargin(View view, int margin) {
