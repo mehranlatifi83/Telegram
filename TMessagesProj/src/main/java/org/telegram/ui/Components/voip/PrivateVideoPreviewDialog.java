@@ -285,6 +285,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
             // the preview starts from the call's mic state: sharing the screen or the camera never unmutes by itself
             micEnabled = service == null || !service.isMicMute();
             micIcon.setCurrentFrame(micEnabled ? 69 : 36);
+            micIconView.setContentDescription(LocaleController.getString(R.string.VoipMute));
             micIconView.setOnClickListener(v -> {
                 micEnabled = !micEnabled;
                 if (micEnabled) {
