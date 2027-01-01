@@ -3,6 +3,10 @@ package org.telegram.ui.Cells.Messages;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -41,6 +45,7 @@ public abstract class ChatButtonCardActionCell extends ChatCardActionCell {
         imageReceiver.setRoundRadius(AndroidUtilities.roundMessageSize / 2);
         avatarStoryParams.drawSegments = false;
         rippleView = new View(context);
+        rippleView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         rippleView.setBackground(Theme.createSelectorDrawable(Theme.multAlpha(Color.BLACK, .1f), Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(16)));
         rippleView.setVisibility(GONE);
         addView(rippleView);
@@ -213,5 +218,36 @@ public abstract class ChatButtonCardActionCell extends ChatCardActionCell {
     @Override
     protected boolean verifyDrawable(@NonNull Drawable who) {
         return buttonCard != null && buttonCard.verifyDrawable(who) || super.verifyDrawable(who);
+    }
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        final ButtonCardActionLayout layout = shownCard();
+        if (layout == null) return;
+        final boolean legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.N;
+        final CharSequence base = legacy ? info.getContentDescription() : info.getText();
+        final CharSequence details = layout.getCardAccessibilityDetails(base);
+        if (!TextUtils.isEmpty(details)) {
+            final CharSequence full = TextUtils.isEmpty(base) ? details : TextUtils.concat(base, "\n", details);
+            if (legacy) info.setContentDescription(full);
+            else info.setText(full);
+        }
+        final CharSequence label = layout.getCardAccessibilityButtonLabel();
+        if (!TextUtils.isEmpty(label)) {
+            info.setClickable(true);
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, label));
+        }
+        layout.addExtraCardAccessibilityActions(info);
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        final ButtonCardActionLayout layout = shownCard();
+        if (layout != null) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK && layout.performCardAccessibilityClick()) return true;
+            if (layout.performExtraCardAccessibilityAction(action)) return true;
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 }

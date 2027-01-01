@@ -1,4 +1,5 @@
 package org.telegram.ui.Cells.Messages;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceTags;
@@ -716,5 +717,37 @@ class OfferCardActionLayout extends ButtonCardActionLayout {
         if (!canClickOnchainForAccessibility()) return false;
         onButtonClick(currentMessageObject, cell.getDelegate());
         return true;
+    }
+    private int accessibilityActionForButton(BotButton button) {
+        if (button.buttonCustom == null || button.isLocked || cell.getDelegate() == null) return 0;
+        switch (button.buttonCustom.id) {
+            case BotInlineKeyboard.ButtonCustom.GIFT_OFFER_DECLINE: return R.id.acc_action_card_gift_decline;
+            case BotInlineKeyboard.ButtonCustom.GIFT_OFFER_ACCEPT: return R.id.acc_action_card_gift_accept;
+            case BotInlineKeyboard.ButtonCustom.SHARING_OFFER_DECLINE: return R.id.acc_action_card_sharing_decline;
+            case BotInlineKeyboard.ButtonCustom.SHARING_OFFER_ACCEPT: return R.id.acc_action_card_sharing_accept;
+        }
+        return 0;
+    }
+
+    @Override
+    void addExtraCardAccessibilityActions(AccessibilityNodeInfo info) {
+        for (BotButton button : botButtons) {
+            final int id = accessibilityActionForButton(button);
+            if (id != 0 && button.title != null) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(id, button.title.getText()));
+            }
+        }
+    }
+
+    @Override
+    boolean performExtraCardAccessibilityAction(int action) {
+        if (action == 0) return false;
+        for (BotButton button : botButtons) {
+            if (accessibilityActionForButton(button) == action) {
+                didPressCustomBotButton(button.buttonCustom);
+                return true;
+            }
+        }
+        return false;
     }
 }

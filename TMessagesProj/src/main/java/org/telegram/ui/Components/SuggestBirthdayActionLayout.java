@@ -264,4 +264,18 @@ public class SuggestBirthdayActionLayout implements ActionCardLayout {
         ).show();
     }
 
+    public CharSequence getAccessibilityDetails() {
+        if (titles == null || values == null) return null;
+        final StringBuilder details = new StringBuilder();
+        for (int i = 0; i < Math.min(titles.length, values.length); i++) {
+            if (titles[i] == null || values[i] == null) continue;
+            if (details.length() > 0) details.append("\n");
+            details.append(titles[i].getText()).append(": ").append(values[i].getText());
+        }
+        return details;
+    }
+
+    public CharSequence getAccessibilityButtonLabel() {
+        return hasButton && button != null ? button.getText() : null;
+    }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="acc_action_card_gift_decline"/>
+    <item type="id" name="acc_action_card_gift_accept"/>
+    <item type="id" name="acc_action_card_sharing_decline"/>
+    <item type="id" name="acc_action_card_sharing_accept"/>
+</resources>
