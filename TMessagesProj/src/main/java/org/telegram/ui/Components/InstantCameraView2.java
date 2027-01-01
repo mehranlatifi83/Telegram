@@ -343,6 +343,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         flashButton.setScaleType(ImageView.ScaleType.CENTER);
         flashButton.setOnClickListener(view -> toggleFlash());
         // the flash's level: a long press stretches the island into a slider
+        flashButton.setContentDescription(LocaleController.getString(R.string.AccDescrCameraFlashOff));
         flashButton.setOnLongClickListener(v -> startFlashLevel());
         flashButton.setOnTouchListener((v, e) -> handleFlashLevelTouch(e));
         final int island = ISLAND + 6;
@@ -2708,6 +2709,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void updateFlashIcon() {
         boolean enabled = stateInfo != null && stateInfo.isFlashEnabled();
         if ((flashTintK > 0.5f) != enabled) animateFlashTint(enabled);
+        flashButton.setContentDescription(LocaleController.getString(enabled ? R.string.AccDescrCameraFlashOn : R.string.AccDescrCameraFlashOff));
         flashGlyph.setOff(!enabled, true);
         if (flashButton.getDrawable() != flashGlyph) flashButton.setImageDrawable(flashGlyph);
     }
@@ -3061,6 +3063,9 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         };
         view.setOpaque(false); // the shape is cut out of the frames: the chat shows around it
         view.setClickable(true);
+        // clickable only to take the pinch that zooms; it is no button, and a screen reader found it
+        // as one with no name before Switch camera
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         view.setCameraDistance(dp(8000));
         // not clipped to an outline: drawChild clips it (the PiP may reach past the circle)
         return view;
