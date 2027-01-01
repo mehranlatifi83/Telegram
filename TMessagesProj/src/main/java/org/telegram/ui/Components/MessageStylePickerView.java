@@ -14,7 +14,9 @@ import android.text.TextPaint;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.os.Bundle;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -81,6 +83,8 @@ public class MessageStylePickerView extends View {
         tint[selected] = 1f;
         pillX = -1;
         setFocusable(true);
+        setClickable(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
     public void setDelegate(Delegate delegate) {
@@ -335,6 +339,7 @@ public class MessageStylePickerView extends View {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignore) {}
         setSelected(index, true);
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
         if (delegate != null) {
             delegate.onStyleSelected(index, cards[index].centerX());
         }
@@ -344,14 +349,27 @@ public class MessageStylePickerView extends View {
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         info.setClassName("android.widget.Button");
-        info.setClickable(true);
+        info.setClickable(isEnabled());
         info.setText(LocaleController.getString(R.string.MessageStyle) + ", " + labels[selected]);
+        if (isEnabled()) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.ACTION_CLICK, labels[(selected + 1) % COUNT]));
+        }
     }
 
     @Override
     public boolean performClick() {
+        if (!isEnabled()) return false;
         super.performClick();
         select((selected + 1) % COUNT);
         return true;
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && isEnabled()) {
+            return performClick();
+        }
+        return super.performAccessibilityAction(action, arguments);
     }
 }
